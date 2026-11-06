@@ -9,11 +9,17 @@ from __future__ import annotations
 import json
 import os
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import paths
 from .crypto import Verifier, make_verifier, verify_passphrase
+
+
+def _build(cls, data: dict):
+    """Construct a dataclass from a dict, ignoring unknown keys."""
+    known = {f.name for f in fields(cls)}
+    return cls(**{k: v for k, v in data.items() if k in known})
 
 
 @dataclass
@@ -26,41 +32,56 @@ class RecordConfig:
 @dataclass
 class WebcamConfig:
     enabled: bool = True
-    on_failed_unlock: bool = True
+    on_activity: bool = True   # snapshot when someone starts using the machine
+    interval_s: int = 0        # >0 also snapshots on this interval (seconds)
     device_index: int = 0
 
 
 @dataclass
+class HotkeyConfig:
+    """Secret key combo that disarms without touching a terminal."""
+
+    enabled: bool = False
+    combo: list[str] = field(
+        default_factory=lambda: ["LEFTCTRL", "LEFTALT", "LEFTSHIFT", "K"])
+    mode: str = "direct"  # "direct" = combo disarms; "password" = combo prompts
+
+
+@dataclass
 class Config:
-    version: int = 1
+    version: int = 2
     verifier: dict | None = None  # Verifier.to_dict()
     record: RecordConfig = field(default_factory=RecordConfig)
     webcam: WebcamConfig = field(default_factory=WebcamConfig)
+    hotkey: HotkeyConfig = field(default_factory=HotkeyConfig)
     private_domains: list[str] = field(default_factory=list)
-    lock_screen: bool = True
+    # Decoy mode: by default the screen is NOT locked — your own session stays
+    # open and usable; only the private sites appear logged out.
+    lock_screen: bool = False
     lock_secrets: bool = True
     quit_browsers: bool = True
-    # Hands-free mode: use an auto-generated passphrase kept in an admin-only
-    # file, so arming/disarming only needs admin rights (no typed passphrase).
+    cover_tracks: bool = True  # after a terminal disarm, clear screen + fastfetch
+    # Hands-free: auto-generated passphrase kept in an admin-only file.
     auto_unlock: bool = True
     language: str = "en"
 
     # ---- persistence -------------------------------------------------
     def to_dict(self) -> dict:
-        d = asdict(self)
-        return d
+        return asdict(self)
 
     @classmethod
     def from_dict(cls, d: dict) -> Config:
         return cls(
-            version=d.get("version", 1),
+            version=d.get("version", 2),
             verifier=d.get("verifier"),
-            record=RecordConfig(**d.get("record", {})),
-            webcam=WebcamConfig(**d.get("webcam", {})),
+            record=_build(RecordConfig, d.get("record", {})),
+            webcam=_build(WebcamConfig, d.get("webcam", {})),
+            hotkey=_build(HotkeyConfig, d.get("hotkey", {})),
             private_domains=list(d.get("private_domains", [])),
-            lock_screen=d.get("lock_screen", True),
+            lock_screen=d.get("lock_screen", False),
             lock_secrets=d.get("lock_secrets", True),
             quit_browsers=d.get("quit_browsers", True),
+            cover_tracks=d.get("cover_tracks", True),
             auto_unlock=d.get("auto_unlock", True),
             language=d.get("language", "en"),
         )

@@ -3,11 +3,13 @@ from sentinel import config as config_mod
 
 def test_defaults():
     cfg = config_mod.Config()
-    assert cfg.version == 1
+    assert cfg.version == 2
     assert cfg.is_configured is False
     assert cfg.record.keyboard and cfg.record.mouse
     assert cfg.webcam.enabled
     assert cfg.private_domains == []
+    assert cfg.lock_screen is False  # decoy mode: session stays open
+    assert cfg.hotkey.enabled is False
 
 
 def test_set_and_check_passphrase():

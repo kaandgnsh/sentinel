@@ -13,6 +13,7 @@ import argparse
 import getpass
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -47,6 +48,33 @@ def _prompt_new_passphrase() -> str:
     if not p:
         raise SystemExit(t("pass.empty"))
     return p
+
+
+_TRUE = {"y", "yes", "e", "evet", "1", "true"}
+_FALSE = {"n", "no", "h", "hayır", "hayir", "0", "false"}
+
+
+def _ask_bool(key: str, default: bool) -> bool:
+    ans = input(t(key)).strip().lower()
+    if not ans:
+        return default
+    if ans in _TRUE:
+        return True
+    if ans in _FALSE:
+        return False
+    return default
+
+
+def _cover_tracks() -> None:
+    """Scrub the terminal so a disarm doesn't linger on screen."""
+    try:
+        sys.stdout.write("\033[3J\033[H\033[2J")  # clear scrollback + screen
+        sys.stdout.flush()
+    except OSError:
+        pass
+    tool = shutil.which("fastfetch") or shutil.which("neofetch")
+    if tool:
+        subprocess.run([tool], check=False)
 
 
 def _obtain_passphrase(cfg: config_mod.Config, args: argparse.Namespace,
@@ -99,34 +127,75 @@ def _maybe_reexec(command: str, argv: list[str]) -> None:
 
 def cmd_setup(args: argparse.Namespace) -> int:
     cfg = config_mod.load()
+    interactive = sys.stdin.isatty()
+
+    # language first, so the rest of the wizard speaks it
     if args.lang:
         cfg.language = i18n.normalize(args.lang) or cfg.language
-        i18n.set_language(cfg.language)
+    elif interactive:
+        v = input(t("wiz.lang", d=cfg.language)).strip()
+        if v:
+            cfg.language = i18n.normalize(v) or cfg.language
+    i18n.set_language(cfg.language)
     print(t("setup.header"))
 
+    # private domains to hide while armed
     if args.domains is not None:
         cfg.private_domains = args.domains
-    else:
+    elif interactive:
         raw = input(t("setup.ask_domains"))
         cfg.private_domains = [d.strip() for d in raw.split(",") if d.strip()]
 
+    # webcam
+    if args.no_webcam:
+        cfg.webcam.enabled = False
+    elif interactive:
+        cfg.webcam.enabled = _ask_bool("wiz.webcam", cfg.webcam.enabled)
+
+    # secret disarm hotkey
+    if args.no_hotkey:
+        cfg.hotkey.enabled = False
+    elif interactive:
+        if _ask_bool("wiz.hotkey", cfg.hotkey.enabled):
+            cfg.hotkey.enabled = True
+            print(t("wiz.combo_hint"))
+            combo = input(t("wiz.hotkey_combo", d="+".join(cfg.hotkey.combo))).strip()
+            if combo:
+                cfg.hotkey.combo = [k.strip().upper()
+                                    for k in combo.split("+") if k.strip()]
+            mode = input(t("wiz.hotkey_mode", d=cfg.hotkey.mode[0])).strip().lower()
+            if mode.startswith("p"):
+                cfg.hotkey.mode = "password"
+            elif mode.startswith("d"):
+                cfg.hotkey.mode = "direct"
+        else:
+            cfg.hotkey.enabled = False
+
+    # lock screen (off = decoy mode, your session stays open)
+    if args.no_lock_screen:
+        cfg.lock_screen = False
+    elif interactive:
+        cfg.lock_screen = _ask_bool("wiz.lock", cfg.lock_screen)
+    if args.no_lock_secrets:
+        cfg.lock_secrets = False
+
+    # unlock mode: hands-free (default) vs typed passphrase
     if args.manual:
         cfg.auto_unlock = False
         cfg.set_passphrase(args.passphrase or _prompt_new_passphrase())
+    elif interactive and _ask_bool("wiz.manual", not cfg.auto_unlock):
+        cfg.auto_unlock = False
+        cfg.set_passphrase(_prompt_new_passphrase())
     else:
-        cfg.auto_unlock = True  # passphrase auto-provisioned on first arm
-
-    if args.no_webcam:
-        cfg.webcam.enabled = False
-    if args.no_lock_secrets:
-        cfg.lock_secrets = False
-    if args.no_lock_screen:
-        cfg.lock_screen = False
+        cfg.auto_unlock = True
 
     path = config_mod.save(cfg)
+    hk = ("+".join(cfg.hotkey.combo) + f" ({cfg.hotkey.mode})"
+          if cfg.hotkey.enabled else t("val.off"))
     print(t("setup.saved", path=path))
     print(t("setup.line_domains", v=", ".join(cfg.private_domains) or t("val.none")))
     print(t("setup.line_webcam", v=t("val.on") if cfg.webcam.enabled else t("val.off")))
+    print(t("setup.line_hotkey", v=hk))
     print(t("setup.line_secrets", v=t("val.on") if cfg.lock_secrets else t("val.off")))
     print(t("setup.line_screen", v=t("val.on") if cfg.lock_screen else t("val.off")))
     print(t("setup.line_lang", v=cfg.language))
@@ -152,7 +221,7 @@ def cmd_on(args: argparse.Namespace) -> int:
         return 1
     print(t("on.armed"))
     print(t("on.session", v=res.session_id))
-    print(t("on.cookies", v=res.cookies_cleared))
+    print(t("on.stashed", c=res.stashed_cookies, d=res.stashed_dirs))
     print(t("on.secrets", v=_bool(res.secrets_locked)))
     print(t("on.screen", v=_bool(res.screen_locked)))
     print(t("on.disarm_hint"))
@@ -172,6 +241,8 @@ def cmd_off(args: argparse.Namespace) -> int:
         return 1
     print(t("off.disarmed", v=session_id))
     print(t("off.review_hint"))
+    if cfg.cover_tracks and sys.stdout.isatty():
+        _cover_tracks()
     return 0
 
 
@@ -252,6 +323,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--domains", nargs="*", help="private domains to log out on arm")
     s.add_argument("--lang", choices=i18n.SUPPORTED, help=t("help.lang"))
     s.add_argument("--no-webcam", action="store_true")
+    s.add_argument("--no-hotkey", action="store_true")
     s.add_argument("--no-lock-secrets", action="store_true")
     s.add_argument("--no-lock-screen", action="store_true")
     s.set_defaults(func=cmd_setup)

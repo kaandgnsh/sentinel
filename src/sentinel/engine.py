@@ -27,8 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import config as config_mod
-from . import paths
-from .browsers import chromium, firefox
+from . import paths, vault
 from .config import Config
 from .crypto import Sealer, Verifier, key_from_passphrase
 from .evidence import EvidenceReader, EvidenceWriter, latest_session, new_session_id
@@ -151,23 +150,24 @@ def ensure_configured(cfg: Config) -> str:
 
 
 # --------------------------------------------------------------------------
-# Browser logout
+# Reversible private-site logout (decoy mode)
 # --------------------------------------------------------------------------
 
-def logout_private_sites(cfg: Config, home: Path | None = None) -> int:
-    """Quit browsers and clear cookies for the configured private domains."""
+def stash_private_sites(cfg: Config, home: Path | None = None) -> tuple[int, int]:
+    """Quit browsers and move private-site sessions into the vault (reversible).
+
+    Returns (stashed_cookie_rows, stashed_origin_dirs).
+    """
     if not cfg.private_domains:
-        return 0
+        return (0, 0)
     home = home or paths.real_user_home()
     if cfg.quit_browsers:
         quit_browsers()
-        time.sleep(1.0)  # give them a moment to release the cookie DB
-    removed = 0
-    for prof in chromium.discover_profiles(home):
-        removed += chromium.clear_cookies(prof.cookie_db, cfg.private_domains)
-    for prof in firefox.discover_profiles(home):
-        removed += firefox.clear_cookies(prof.cookie_db, cfg.private_domains)
-    return removed
+        time.sleep(1.0)  # let them release the cookie / IndexedDB files
+    manifest = vault.stash(cfg.private_domains, home)
+    cookies = sum(len(e["rows"]) for e in manifest.get("cookies", []))
+    dirs = len(manifest.get("dirs", []))
+    return (cookies, dirs)
 
 
 # --------------------------------------------------------------------------
@@ -177,7 +177,8 @@ def logout_private_sites(cfg: Config, home: Path | None = None) -> int:
 @dataclass
 class ArmResult:
     session_id: str
-    cookies_cleared: int
+    stashed_cookies: int
+    stashed_dirs: int
     secrets_locked: bool
     screen_locked: bool
 
@@ -194,7 +195,7 @@ def arm(cfg: Config, passphrase: str) -> ArmResult:
     platform = get_platform()
     home = paths.real_user_home()
 
-    cookies = logout_private_sites(cfg, home)
+    stashed_cookies, stashed_dirs = stash_private_sites(cfg, home)
     secrets_locked = platform.lock_secrets() if cfg.lock_secrets else False
 
     session_id = new_session_id()
@@ -203,9 +204,11 @@ def arm(cfg: Config, passphrase: str) -> ArmResult:
     write_state(State(armed=True, session_id=session_id, pid=pid,
                       started_at=time.time(), platform=platform.name))
 
+    # Decoy mode leaves your session open by default; only lock if asked.
     screen_locked = platform.lock_screen() if cfg.lock_screen else False
-    return ArmResult(session_id=session_id, cookies_cleared=cookies,
-                     secrets_locked=secrets_locked, screen_locked=screen_locked)
+    return ArmResult(session_id=session_id, stashed_cookies=stashed_cookies,
+                     stashed_dirs=stashed_dirs, secrets_locked=secrets_locked,
+                     screen_locked=screen_locked)
 
 
 def disarm(cfg: Config, passphrase: str) -> str:
@@ -222,6 +225,9 @@ def disarm(cfg: Config, passphrase: str) -> str:
                       started_at=state.started_at, platform=state.platform))
 
     _wait_for_daemon_exit(state.pid, timeout=8.0)
+
+    # Put the private-site sessions back so you're logged in again.
+    vault.restore()
     return session_id
 
 
@@ -335,7 +341,6 @@ def run_daemon(session_id: str) -> int:
     flipped to disarmed (or a SIGTERM arrives), then exits.
     """
     passphrase = sys.stdin.readline().rstrip("\n")
-    from . import config as config_mod
     cfg = config_mod.load()
     if not cfg.is_configured or not cfg.check_passphrase(passphrase):
         return 2
@@ -346,9 +351,24 @@ def run_daemon(session_id: str) -> int:
     platform = get_platform()
     writer = EvidenceWriter(paths.session_dir(session_id), sealer,
                             platform=platform.name)
-    recorder = Recorder(platform, writer, cfg)
 
     stop = threading.Event()
+    hotkey_disarmed = {"fired": False}
+
+    def on_hotkey() -> None:
+        # The combo is the secret in "direct" mode; "password" additionally
+        # requires a GUI passphrase prompt (best effort on the user's session).
+        if cfg.hotkey.mode == "password":
+            entered = _prompt_gui_password()
+            if entered is None or not cfg.check_passphrase(entered):
+                return
+        st = read_state()
+        write_state(State(armed=False, session_id=st.session_id, pid=st.pid,
+                          started_at=st.started_at, platform=st.platform))
+        hotkey_disarmed["fired"] = True
+        stop.set()
+
+    recorder = Recorder(platform, writer, cfg, on_hotkey=on_hotkey)
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
 
     def poll_state() -> None:
@@ -361,4 +381,43 @@ def run_daemon(session_id: str) -> int:
     threading.Thread(target=poll_state, name="sentinel-statepoll",
                      daemon=True).start()
     recorder.run_forever(stop)
+
+    # Terminal disarm restores the vault in disarm(); a hotkey disarm happens
+    # here inside the daemon, so restore the private-site sessions now.
+    if hotkey_disarmed["fired"]:
+        vault.restore()
     return 0
+
+
+def _prompt_gui_password() -> str | None:
+    """Best-effort GUI passphrase prompt on the operator's desktop session."""
+    import shutil
+
+    user = os.environ.get("SUDO_USER")
+    env_display = os.environ.get("DISPLAY", ":0")
+    for tool, args in (
+        ("kdialog", ["--password", "sentinel: enter passphrase to disarm"]),
+        ("zenity", ["--password", "--title=sentinel"]),
+    ):
+        if not shutil.which(tool):
+            continue
+        cmd = [tool, *args]
+        if user and shutil.which("sudo"):
+            cmd = ["sudo", "-u", user, "env", f"DISPLAY={env_display}",
+                   f"XDG_RUNTIME_DIR=/run/user/{_uid_of(user)}", *cmd]
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=60,
+                               check=False)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode == 0:
+            return r.stdout.rstrip("\n")
+    return None
+
+
+def _uid_of(user: str) -> int:
+    try:
+        import pwd
+        return pwd.getpwnam(user).pw_uid
+    except (KeyError, ImportError):
+        return 1000

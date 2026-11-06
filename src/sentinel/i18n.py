@@ -89,7 +89,8 @@ MESSAGES: dict[str, dict[str, str]] = {
     "on.could_not": {"en": "Could not arm: {e}", "tr": "Devreye alınamadı: {e}"},
     "on.armed": {"en": "sentinel ARMED.", "tr": "sentinel DEVREDE."},
     "on.session": {"en": "  session        : {v}", "tr": "  oturum         : {v}"},
-    "on.cookies": {"en": "  cookies cleared: {v}", "tr": "  silinen çerez  : {v}"},
+    "on.stashed": {"en": "  hidden sessions: {c} cookies, {d} data stores",
+                   "tr": "  gizlenen oturum: {c} çerez, {d} veri deposu"},
     "on.secrets": {"en": "  secrets locked : {v}", "tr": "  kasa kilitlendi: {v}"},
     "on.screen": {"en": "  screen locked  : {v}", "tr": "  ekran kilitlendi: {v}"},
     "on.disarm_hint": {"en": "\nDisarm with:  sudo sentinel off",
@@ -119,6 +120,29 @@ MESSAGES: dict[str, dict[str, str]] = {
     "report.events": {"en": "  events  :", "tr": "  olaylar :"},
     "report.snapshots": {"en": "  webcam snapshots decrypted to: {v}",
                          "tr": "  webcam fotoğrafları çözülüp buraya yazıldı: {v}"},
+
+    # setup wizard prompts
+    "wiz.lang": {"en": "Language [en/tr] [{d}]: ", "tr": "Dil [en/tr] [{d}]: "},
+    "wiz.webcam": {"en": "Take webcam snapshots of whoever uses the machine? [Y/n]: ",
+                   "tr": "Makineyi kullananın webcam fotoğrafını çek? [E/h]: "},
+    "wiz.hotkey": {"en": "Enable a secret disarm hotkey? [y/N]: ",
+                   "tr": "Gizli kapatma kısayolu olsun mu? [e/H]: "},
+    "wiz.hotkey_combo": {
+        "en": "Hotkey keys joined by '+' [{d}]: ",
+        "tr": "Kısayol tuşları '+' ile [{d}]: "},
+    "wiz.hotkey_mode": {
+        "en": "Hotkey mode — (d)irect disarm or (p)assword prompt? [{d}]: ",
+        "tr": "Kısayol modu — (d) direkt kapat / (p) parola sor? [{d}]: "},
+    "wiz.lock": {"en": "Lock the screen when armed (not decoy mode)? [y/N]: ",
+                 "tr": "Devredeyken ekranı kilitle (tuzak modu değil)? [e/H]: "},
+    "wiz.manual": {
+        "en": "Require a typed passphrase instead of hands-free? [y/N]: ",
+        "tr": "Otomatik yerine elle parola iste? [e/H]: "},
+    "wiz.combo_hint": {
+        "en": "   (key names like LEFTCTRL, LEFTALT, LEFTSHIFT, RIGHTCTRL, A..Z, F1..F12)",
+        "tr": "   (tuş adları: LEFTCTRL, LEFTALT, LEFTSHIFT, RIGHTCTRL, A..Z, F1..F12)"},
+    "setup.line_hotkey": {"en": "  disarm hotkey   : {v}",
+                          "tr": "  kapatma kısayolu : {v}"},
 
     # argparse help
     "help.desc": {

@@ -1,14 +1,16 @@
 # sentinel
 
 **Guard mode for your own computer.** Arm it when you step away from your
-machine. It locks the screen, logs you out of the sites you care about, and — if
-someone touches the machine while you're gone — records what they do (keyboard,
-mouse, and a webcam snapshot on a failed unlock) into an **encrypted evidence
-store that only your passphrase can open**.
+machine. By default it's a **decoy**: your session stays **open and usable** —
+the screen is *not* locked — but your private sites (bank, WhatsApp Web, email…)
+are made to look **logged out**, so a snoop can poke around while sentinel
+quietly records what they do (keyboard, mouse, and webcam snapshots) into an
+**encrypted evidence store only you can open**. Disarm and your private
+sessions come **right back** — nothing was deleted, only hidden.
 
-It can only be disarmed by someone who has **administrator/root rights _and_ the
-passphrase you set**. Works on **Linux, macOS, and Windows** behind one
-interface.
+Disarm with a **secret hotkey** or `sentinel --off`; it needs
+**administrator/root rights** (and, in manual mode, your passphrase). Works on
+**Linux, macOS, and Windows** behind one interface.
 
 ```
 sentinel              # arm — on first run it configures itself and elevates
@@ -43,38 +45,40 @@ not supported and is out of scope for this project.
 
 When you run `sentinel on` (elevated):
 
-1. **Verifies the passphrase** and derives a 256-bit evidence key (scrypt). The
-   key lives only in the running daemon's memory and is never written to disk.
-2. **Logs out of private sites** — quits browsers and deletes cookies for the
-   domains you configured (and only those), so your bank/email appear logged
-   out while other sites look normal.
+1. **Derives a 256-bit evidence key** (scrypt) from the passphrase (auto-
+   generated in hands-free mode). The key lives only in the daemon's memory.
+2. **Hides your private sessions reversibly** — quits browsers and moves the
+   cookies **and** IndexedDB (WhatsApp Web's login lives there) for your
+   configured domains into an admin-only vault. Those sites now look logged
+   out; everything else is untouched. On disarm it's all moved back.
 3. **Locks the OS secret store** (keychain / keyring / KWallet).
 4. **Starts the recording daemon** as an admin/root-owned process, so an
    ordinary user cannot kill it.
-5. **Locks the screen** using the native lock.
+5. **Leaves your screen unlocked** (decoy). Turn locking on in `setup` if you'd
+   rather it lock.
 
 While armed, it records keystrokes, mouse clicks/wheel, aggregated mouse
-movement, and — on a detected failed unlock attempt — a webcam snapshot. Every
-sensitive record is sealed with AES-256-GCM; the on-disk evidence is unreadable
-without your passphrase, even to root.
+movement, and webcam snapshots (on first activity and/or on an interval — the
+webcam is optional). Every sensitive record is sealed with AES-256-GCM; the
+on-disk evidence is unreadable without your passphrase, even to root.
 
-`sentinel off` (elevated) requires the passphrase, then flips the admin-only
-state file; the daemon notices and stops. `sentinel report` (elevated +
-passphrase) decrypts the latest session, summarizes the events, and writes the
-webcam snapshots out as JPEGs.
+**Disarming** restores your private sessions and stops the daemon. Two ways:
+a **secret hotkey** you set (optional — direct, or prompting for a passphrase),
+or `sentinel --off` in a terminal. After a terminal disarm, sentinel clears the
+screen and runs `fastfetch` so the terminal looks freshly opened. `sentinel
+report` (elevated) decrypts the latest session and writes snapshots out as JPEGs.
 
 ### Per-platform specifics
 
 | Capability        | Linux                                   | macOS                            | Windows                         |
 |-------------------|-----------------------------------------|----------------------------------|---------------------------------|
 | Input capture     | raw `/dev/input` (root, no extra deps)  | `pynput` (Input Monitoring perm) | `pynput`                        |
-| Screen lock       | `loginctl lock-sessions` / DBus         | CGSession suspend + display sleep| `LockWorkStation`               |
-| Secret store lock | KWallet close / Secret Service lock     | `security lock-keychain`         | n/a (cookie clearing covers it) |
-| Failed-unlock → cam | journald (PAM / locker)              | unified `log stream`             | Security event 4625 poll        |
+| Screen lock (opt) | `loginctl lock-sessions` / DBus         | CGSession suspend + display sleep| `LockWorkStation`               |
+| Secret store lock | KWallet close / Secret Service lock     | `security lock-keychain`         | n/a (vault covers it)           |
 | Webcam            | OpenCV                                   | OpenCV (Camera perm)             | OpenCV                          |
 
-Unlock-failure detection and secret-store locking are best-effort and depend on
-your desktop environment; failures are logged, never fatal. On macOS grant the
+Secret-store locking is best-effort and depends on your desktop environment;
+failures are logged, never fatal. On macOS grant the
 terminal **Input Monitoring** and **Camera** permission in System Settings →
 Privacy & Security.
 
@@ -141,6 +145,12 @@ Evidence lives in an admin-only directory: `/var/lib/sentinel` (Linux),
   rights. Manual (`setup --manual`): you type the passphrase, which is never
   stored (only a verifier is), giving an admin **and** passphrase gate.
 - **Evidence is encrypted at rest** with AES-256-GCM under a scrypt-derived key.
+- **Reversible, non-destructive.** Private-site sessions are moved to an
+  admin-only vault, not deleted, and restored on disarm. The secret disarm
+  hotkey is off by default; enable and configure it in `setup`.
+- **Private-site caveat.** Logout covers cookies and IndexedDB (which covers
+  WhatsApp Web). A site keeping its login purely in LocalStorage may need its
+  domain plus a browser restart; file an issue if you hit one.
 - **No network.** v1 never sends evidence anywhere; it stays on the machine.
 - **Not a rootkit.** It does not hide itself. If you forget the passphrase, the
   evidence is unrecoverable by design.
