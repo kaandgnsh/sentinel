@@ -150,10 +150,29 @@ def cmd_daemon(args: argparse.Namespace) -> int:
 # Parser
 # --------------------------------------------------------------------------
 
+# Bare `sentinel` arms; `sentinel --off` disarms. These flag aliases map onto
+# the subcommands so both styles work.
+_ACTION_FLAGS = {
+    "--on": "on", "--off": "off", "--setup": "setup",
+    "--status": "status", "--report": "report",
+}
+
+
+def _normalize_argv(argv: list[str]) -> list[str]:
+    if not argv:
+        return ["on"]  # bare `sentinel` => arm
+    if argv[0] in _ACTION_FLAGS:
+        return [_ACTION_FLAGS[argv[0]], *argv[1:]]
+    return argv
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="sentinel",
-        description="Guard mode for your own computer. Arm it when you step away.")
+        description="Guard mode for your own computer. Arm it when you step away.",
+        epilog="Shortcuts: `sentinel` alone arms; `sentinel --off` disarms "
+               "(both need elevation, e.g. `sudo sentinel`).",
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--version", action="version", version=f"sentinel {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
 
@@ -189,6 +208,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    argv = _normalize_argv(argv)
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
