@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import signal
 import subprocess
 import sys
@@ -25,6 +26,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import config as config_mod
 from . import paths
 from .browsers import chromium, firefox
 from .config import Config
@@ -77,6 +79,75 @@ def write_state(state: State) -> None:
             os.chmod(f, 0o600)
         except OSError:
             pass
+
+
+# --------------------------------------------------------------------------
+# Hands-free secret (auto-generated passphrase, admin-only)
+# --------------------------------------------------------------------------
+
+def _chown_to_operator(path: Path) -> None:
+    """Give a file back to the invoking user when running under sudo/pkexec."""
+    if sys.platform == "win32" or os.geteuid() != 0:
+        return
+    uid = gid = None
+    try:
+        import pwd
+        sudo_user = os.environ.get("SUDO_USER")
+        pkexec_uid = os.environ.get("PKEXEC_UID")
+        if sudo_user:
+            pw = pwd.getpwnam(sudo_user)
+            uid, gid = pw.pw_uid, pw.pw_gid
+        elif pkexec_uid and pkexec_uid.isdigit():
+            pw = pwd.getpwuid(int(pkexec_uid))
+            uid, gid = pw.pw_uid, pw.pw_gid
+    except (KeyError, ImportError):
+        return
+    if uid is not None:
+        try:
+            os.chown(path, uid, gid)
+        except OSError:
+            pass
+
+
+def read_secret() -> str | None:
+    f = paths.secret_file()
+    if not f.exists():
+        return None
+    try:
+        return f.read_text().strip() or None
+    except OSError:
+        return None
+
+
+def write_secret(passphrase: str) -> None:
+    paths.ensure_state_dir()
+    f = paths.secret_file()
+    f.write_text(passphrase)
+    if sys.platform != "win32":
+        try:
+            os.chmod(f, 0o600)  # root-only; stays owned by root
+        except OSError:
+            pass
+
+
+def ensure_configured(cfg: Config) -> str:
+    """Return a usable passphrase, auto-provisioning one on first use.
+
+    In hands-free (auto_unlock) mode the passphrase is generated once and kept
+    in an admin-only file, so arming needs only admin rights. Must run elevated
+    (it writes the admin-only state dir).
+    """
+    secret = read_secret()
+    if cfg.is_configured and secret and cfg.check_passphrase(secret):
+        return secret
+    # First run (or missing/mismatched secret): generate and persist.
+    passphrase = secrets.token_urlsafe(24)
+    cfg.set_passphrase(passphrase)
+    cfg.auto_unlock = True
+    cfg_path = config_mod.save(cfg)
+    _chown_to_operator(cfg_path)
+    write_secret(passphrase)
+    return passphrase
 
 
 # --------------------------------------------------------------------------

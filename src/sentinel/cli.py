@@ -1,27 +1,32 @@
-"""Command-line interface: ``sentinel setup|on|off|status|report``."""
+"""Command-line interface: ``sentinel setup|on|off|status|report``.
+
+Hands-free by default: a bare ``sentinel`` arms and ``sentinel --off`` disarms.
+On the first run it auto-generates a passphrase, stores it in an admin-only
+file, and (when not already elevated) re-launches itself with sudo/pkexec — so
+there is nothing to type. Use ``sentinel setup --manual`` if you'd rather be
+prompted for a passphrase each time.
+"""
 
 from __future__ import annotations
 
 import argparse
 import getpass
+import os
+import shutil
 import sys
 import time
 from pathlib import Path
 
-from . import __version__, engine
+from . import __version__, engine, i18n
 from . import config as config_mod
-from .privilege import NotElevatedError, elevation_hint, is_elevated
+from .i18n import t
+from .privilege import NotElevatedError, is_elevated
+
+NEEDS_ROOT = {"on", "off", "report"}
 
 
-def _prompt_passphrase(confirm: bool = False) -> str:
-    p = getpass.getpass("Disarm passphrase: ")
-    if confirm:
-        again = getpass.getpass("Confirm passphrase: ")
-        if p != again:
-            raise SystemExit("Passphrases did not match.")
-    if not p:
-        raise SystemExit("Passphrase must not be empty.")
-    return p
+def _hint() -> str:
+    return t("hint.win") if sys.platform == "win32" else t("hint.posix")
 
 
 def _fmt_time(ts: float | None) -> str:
@@ -30,22 +35,86 @@ def _fmt_time(ts: float | None) -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
 
 
+def _bool(v: bool) -> str:
+    return t("val.yes") if v else t("val.no")
+
+
+def _prompt_new_passphrase() -> str:
+    p = getpass.getpass(t("pass.prompt"))
+    again = getpass.getpass(t("pass.confirm"))
+    if p != again:
+        raise SystemExit(t("pass.mismatch"))
+    if not p:
+        raise SystemExit(t("pass.empty"))
+    return p
+
+
+def _obtain_passphrase(cfg: config_mod.Config, args: argparse.Namespace,
+                       *, create: bool) -> str:
+    """Resolve the passphrase for an action without nagging in auto mode."""
+    if getattr(args, "passphrase", None):
+        return args.passphrase
+    if cfg.auto_unlock:
+        if create:  # arming: provision on first use, reuse afterwards
+            return engine.ensure_configured(cfg)
+        secret = engine.read_secret()
+        if secret:
+            return secret
+    # Manual mode (or auto with no stored secret yet): prompt once.
+    return getpass.getpass(t("pass.prompt"))
+
+
+# --------------------------------------------------------------------------
+# Self-elevation
+# --------------------------------------------------------------------------
+
+def _maybe_reexec(command: str, argv: list[str]) -> None:
+    """Re-launch elevated for root commands so the user needn't prefix sudo."""
+    if command not in NEEDS_ROOT or is_elevated():
+        return
+    if sys.platform == "win32" or os.environ.get("SENTINEL_NO_REEXEC"):
+        return  # Windows: let the command print the elevation hint instead
+    target = shutil.which("sentinel") or "/usr/local/bin/sentinel"
+    if not Path(target).exists():
+        return
+    have_sudo = shutil.which("sudo")
+    have_pkexec = shutil.which("pkexec")
+    if sys.stdin.isatty() and have_sudo:
+        cmd = ["sudo", target, *argv]
+    elif have_pkexec:
+        cmd = ["pkexec", target, *argv]
+    elif have_sudo:
+        cmd = ["sudo", target, *argv]
+    else:
+        return
+    try:
+        os.execvp(cmd[0], cmd)  # replaces this process
+    except OSError:
+        return  # fall through; command will report it needs elevation
+
+
 # --------------------------------------------------------------------------
 # Commands
 # --------------------------------------------------------------------------
 
 def cmd_setup(args: argparse.Namespace) -> int:
     cfg = config_mod.load()
-    print("sentinel setup — configure guard mode for THIS (your own) computer.\n")
-    passphrase = args.passphrase or _prompt_passphrase(confirm=True)
-    cfg.set_passphrase(passphrase)
+    if args.lang:
+        cfg.language = i18n.normalize(args.lang) or cfg.language
+        i18n.set_language(cfg.language)
+    print(t("setup.header"))
 
     if args.domains is not None:
-        domains = args.domains
+        cfg.private_domains = args.domains
     else:
-        raw = input("Private domains to log out on arm (comma-separated, blank=none): ")
-        domains = [d.strip() for d in raw.split(",") if d.strip()]
-    cfg.private_domains = domains
+        raw = input(t("setup.ask_domains"))
+        cfg.private_domains = [d.strip() for d in raw.split(",") if d.strip()]
+
+    if args.manual:
+        cfg.auto_unlock = False
+        cfg.set_passphrase(args.passphrase or _prompt_new_passphrase())
+    else:
+        cfg.auto_unlock = True  # passphrase auto-provisioned on first arm
 
     if args.no_webcam:
         cfg.webcam.enabled = False
@@ -55,88 +124,91 @@ def cmd_setup(args: argparse.Namespace) -> int:
         cfg.lock_screen = False
 
     path = config_mod.save(cfg)
-    print(f"\nSaved config to {path}")
-    print(f"  private domains : {', '.join(cfg.private_domains) or '(none)'}")
-    print(f"  webcam          : {'on' if cfg.webcam.enabled else 'off'}")
-    print(f"  lock secrets    : {'on' if cfg.lock_secrets else 'off'}")
-    print(f"  lock screen     : {'on' if cfg.lock_screen else 'off'}")
-    print("\nArm with:  sudo sentinel on     (Windows: run as Administrator)")
+    print(t("setup.saved", path=path))
+    print(t("setup.line_domains", v=", ".join(cfg.private_domains) or t("val.none")))
+    print(t("setup.line_webcam", v=t("val.on") if cfg.webcam.enabled else t("val.off")))
+    print(t("setup.line_secrets", v=t("val.on") if cfg.lock_secrets else t("val.off")))
+    print(t("setup.line_screen", v=t("val.on") if cfg.lock_screen else t("val.off")))
+    print(t("setup.line_lang", v=cfg.language))
+    print(t("setup.line_mode",
+            v=t("mode.auto") if cfg.auto_unlock else t("mode.manual")))
+    print(t("setup.auto_note") if cfg.auto_unlock else t("setup.arm_hint"))
     return 0
 
 
 def cmd_on(args: argparse.Namespace) -> int:
     cfg = config_mod.load()
-    if not cfg.is_configured:
-        print("Not configured yet. Run `sentinel setup` first.", file=sys.stderr)
-        return 1
     if not is_elevated():
-        print(f"Arming needs elevation. {elevation_hint()}", file=sys.stderr)
+        print(t("err.needs_elevation_arm", hint=_hint()), file=sys.stderr)
         return 1
-    passphrase = args.passphrase or _prompt_passphrase()
+    if not cfg.auto_unlock and not cfg.is_configured:
+        print(t("on.not_configured"), file=sys.stderr)
+        return 1
+    passphrase = _obtain_passphrase(cfg, args, create=True)
     try:
         res = engine.arm(cfg, passphrase)
     except (engine.EngineError, NotElevatedError) as e:
-        print(f"Could not arm: {e}", file=sys.stderr)
+        print(t("on.could_not", e=e), file=sys.stderr)
         return 1
-    print("sentinel ARMED.")
-    print(f"  session        : {res.session_id}")
-    print(f"  cookies cleared: {res.cookies_cleared}")
-    print(f"  secrets locked : {res.secrets_locked}")
-    print(f"  screen locked  : {res.screen_locked}")
-    print("\nDisarm with:  sudo sentinel off")
+    print(t("on.armed"))
+    print(t("on.session", v=res.session_id))
+    print(t("on.cookies", v=res.cookies_cleared))
+    print(t("on.secrets", v=_bool(res.secrets_locked)))
+    print(t("on.screen", v=_bool(res.screen_locked)))
+    print(t("on.disarm_hint"))
     return 0
 
 
 def cmd_off(args: argparse.Namespace) -> int:
     cfg = config_mod.load()
     if not is_elevated():
-        print(f"Disarming needs elevation. {elevation_hint()}", file=sys.stderr)
+        print(t("err.needs_elevation_disarm", hint=_hint()), file=sys.stderr)
         return 1
-    passphrase = args.passphrase or _prompt_passphrase()
+    passphrase = _obtain_passphrase(cfg, args, create=False)
     try:
         session_id = engine.disarm(cfg, passphrase)
     except (engine.EngineError, NotElevatedError) as e:
-        print(f"Could not disarm: {e}", file=sys.stderr)
+        print(t("off.could_not", e=e), file=sys.stderr)
         return 1
-    print(f"sentinel DISARMED. Recorded session: {session_id}")
-    print("Review with:  sudo sentinel report")
+    print(t("off.disarmed", v=session_id))
+    print(t("off.review_hint"))
     return 0
 
 
 def cmd_status(args: argparse.Namespace) -> int:
     st = engine.status()
     if st.armed:
-        print("sentinel: ARMED")
-        print(f"  session   : {st.session_id}")
-        print(f"  since     : {_fmt_time(st.started_at)}")
-        print(f"  daemon pid: {st.pid}")
-        print(f"  platform  : {st.platform}")
+        print(t("status.armed"))
+        print(t("status.session", v=st.session_id))
+        print(t("status.since", v=_fmt_time(st.started_at)))
+        print(t("status.pid", v=st.pid))
+        print(t("status.platform", v=st.platform))
     else:
-        print("sentinel: not armed")
+        print(t("status.not_armed"))
     return 0
 
 
 def cmd_report(args: argparse.Namespace) -> int:
     cfg = config_mod.load()
     if not is_elevated():
-        print(f"Reading evidence needs elevation. {elevation_hint()}", file=sys.stderr)
+        print(t("err.needs_elevation_report", hint=_hint()), file=sys.stderr)
         return 1
-    passphrase = args.passphrase or _prompt_passphrase()
+    passphrase = _obtain_passphrase(cfg, args, create=False)
     out_dir = Path(args.out) if args.out else None
     try:
         summary = engine.report(cfg, passphrase, session_id=args.session,
                                 out_dir=out_dir)
     except (engine.EngineError, NotElevatedError) as e:
-        print(f"Could not read report: {e}", file=sys.stderr)
+        print(t("report.could_not", e=e), file=sys.stderr)
         return 1
-    print(f"Session {summary.session_id}")
-    print(f"  started : {_fmt_time(summary.started_at)}")
-    print(f"  stopped : {_fmt_time(summary.stopped_at)}")
-    print("  events  :")
+    print(t("report.session", v=summary.session_id))
+    print(t("report.started", v=_fmt_time(summary.started_at)))
+    print(t("report.stopped", v=_fmt_time(summary.stopped_at)))
+    print(t("report.events"))
     for kind, n in sorted(summary.counts.items()):
         print(f"      {kind:<10} {n}")
     if summary.snapshots:
-        print(f"  webcam snapshots decrypted to: {summary.snapshots[0].parent}")
+        print(t("report.snapshots", v=summary.snapshots[0].parent))
         for s in summary.snapshots:
             print(f"      {s.name}")
     return 0
@@ -150,8 +222,6 @@ def cmd_daemon(args: argparse.Namespace) -> int:
 # Parser
 # --------------------------------------------------------------------------
 
-# Bare `sentinel` arms; `sentinel --off` disarms. These flag aliases map onto
-# the subcommands so both styles work.
 _ACTION_FLAGS = {
     "--on": "on", "--off": "off", "--setup": "setup",
     "--status": "status", "--report": "report",
@@ -169,32 +239,34 @@ def _normalize_argv(argv: list[str]) -> list[str]:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="sentinel",
-        description="Guard mode for your own computer. Arm it when you step away.",
-        epilog="Shortcuts: `sentinel` alone arms; `sentinel --off` disarms "
-               "(both need elevation, e.g. `sudo sentinel`).",
+        description=t("help.desc"),
+        epilog=t("help.epilog"),
         formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--version", action="version", version=f"sentinel {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
 
-    s = sub.add_parser("setup", help="set passphrase and options")
+    s = sub.add_parser("setup", help=t("help.setup"))
     s.add_argument("--passphrase", help="set non-interactively (discouraged)")
+    s.add_argument("--manual", action="store_true",
+                   help="require a typed passphrase instead of hands-free mode")
     s.add_argument("--domains", nargs="*", help="private domains to log out on arm")
+    s.add_argument("--lang", choices=i18n.SUPPORTED, help=t("help.lang"))
     s.add_argument("--no-webcam", action="store_true")
     s.add_argument("--no-lock-secrets", action="store_true")
     s.add_argument("--no-lock-screen", action="store_true")
     s.set_defaults(func=cmd_setup)
 
-    o = sub.add_parser("on", help="arm (needs elevation)")
+    o = sub.add_parser("on", help=t("help.on"))
     o.add_argument("--passphrase", help="supply non-interactively (discouraged)")
     o.set_defaults(func=cmd_on)
 
-    f = sub.add_parser("off", help="disarm (needs elevation + passphrase)")
+    f = sub.add_parser("off", help=t("help.off"))
     f.add_argument("--passphrase", help="supply non-interactively (discouraged)")
     f.set_defaults(func=cmd_off)
 
-    sub.add_parser("status", help="show armed state").set_defaults(func=cmd_status)
+    sub.add_parser("status", help=t("help.status")).set_defaults(func=cmd_status)
 
-    r = sub.add_parser("report", help="decrypt and summarize a session")
+    r = sub.add_parser("report", help=t("help.report"))
     r.add_argument("--passphrase", help="supply non-interactively (discouraged)")
     r.add_argument("--session", help="session id (default: latest)")
     r.add_argument("--out", help="directory for decrypted webcam snapshots")
@@ -211,6 +283,18 @@ def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv[1:]
     argv = _normalize_argv(argv)
+
+    # Resolve language before building help/messages.
+    try:
+        _cfg = config_mod.load()
+        lang_source = _cfg.language
+    except Exception:
+        lang_source = None
+    i18n.set_language(i18n.resolve(lang_source))
+
+    # Self-elevate for root commands so a bare `sentinel` just works.
+    _maybe_reexec(argv[0] if argv else "", argv)
+
     parser = build_parser()
     args = parser.parse_args(argv)
     try:

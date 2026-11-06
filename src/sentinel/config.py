@@ -40,6 +40,10 @@ class Config:
     lock_screen: bool = True
     lock_secrets: bool = True
     quit_browsers: bool = True
+    # Hands-free mode: use an auto-generated passphrase kept in an admin-only
+    # file, so arming/disarming only needs admin rights (no typed passphrase).
+    auto_unlock: bool = True
+    language: str = "en"
 
     # ---- persistence -------------------------------------------------
     def to_dict(self) -> dict:
@@ -57,6 +61,8 @@ class Config:
             lock_screen=d.get("lock_screen", True),
             lock_secrets=d.get("lock_secrets", True),
             quit_browsers=d.get("quit_browsers", True),
+            auto_unlock=d.get("auto_unlock", True),
+            language=d.get("language", "en"),
         )
 
     # ---- passphrase --------------------------------------------------

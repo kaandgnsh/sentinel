@@ -25,11 +25,16 @@ def real_user_home() -> Path:
     browser profiles and config live in the invoking user's home. Resolve it
     from ``SUDO_USER`` when present.
     """
-    sudo_user = os.environ.get("SUDO_USER")
-    if sudo_user and sys.platform != "win32":
+    if sys.platform != "win32":
         try:
             import pwd
-            return Path(pwd.getpwnam(sudo_user).pw_dir)
+            sudo_user = os.environ.get("SUDO_USER")
+            if sudo_user:
+                return Path(pwd.getpwnam(sudo_user).pw_dir)
+            # pkexec does not set SUDO_USER but does set PKEXEC_UID.
+            pkexec_uid = os.environ.get("PKEXEC_UID")
+            if pkexec_uid and pkexec_uid.isdigit():
+                return Path(pwd.getpwuid(int(pkexec_uid)).pw_dir)
         except (KeyError, ImportError):
             pass
     return Path.home()
@@ -70,6 +75,11 @@ def config_file() -> Path:
 
 def state_file() -> Path:
     return state_dir() / "state.json"
+
+
+def secret_file() -> Path:
+    """Admin-only file holding the auto-generated passphrase for hands-free use."""
+    return state_dir() / "secret"
 
 
 def evidence_dir() -> Path:
