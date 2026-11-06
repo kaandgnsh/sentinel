@@ -71,14 +71,21 @@ class Config:
 
     @classmethod
     def from_dict(cls, d: dict) -> Config:
+        version = d.get("version", 2)
+        lock_screen = d.get("lock_screen", False)
+        # Migration: v1 predates decoy mode and locked the screen for everyone.
+        # Decoy (no lock) is the intended default from v2 on, so heal old files.
+        if version < 2:
+            lock_screen = False
+            version = 2
         return cls(
-            version=d.get("version", 2),
+            version=version,
             verifier=d.get("verifier"),
             record=_build(RecordConfig, d.get("record", {})),
             webcam=_build(WebcamConfig, d.get("webcam", {})),
             hotkey=_build(HotkeyConfig, d.get("hotkey", {})),
             private_domains=list(d.get("private_domains", [])),
-            lock_screen=d.get("lock_screen", False),
+            lock_screen=lock_screen,
             lock_secrets=d.get("lock_secrets", True),
             quit_browsers=d.get("quit_browsers", True),
             cover_tracks=d.get("cover_tracks", True),
@@ -113,6 +120,9 @@ def load(path: Path | None = None) -> Config:
 def save(cfg: Config, path: Path | None = None) -> Path:
     path = path or paths.config_file()
     path.parent.mkdir(parents=True, exist_ok=True)
+    # If we're creating this under sudo/pkexec, the user's own config dir must
+    # stay owned by the user so they can run `sentinel setup` without root.
+    paths.chown_to_operator(path.parent)
     tmp = path.with_suffix(".tmp")
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(cfg.to_dict(), fh, indent=2)
@@ -122,4 +132,5 @@ def save(cfg: Config, path: Path | None = None) -> Path:
             os.chmod(path, 0o600)
         except OSError:
             pass
+    paths.chown_to_operator(path)
     return path

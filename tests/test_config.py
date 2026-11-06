@@ -47,3 +47,17 @@ def test_save_load_roundtrip(tmp_path):
 def test_load_missing_returns_defaults(tmp_path):
     loaded = config_mod.load(tmp_path / "does-not-exist.json")
     assert loaded.is_configured is False
+
+
+def test_v1_config_migrates_to_decoy(tmp_path):
+    import json
+    p = tmp_path / "config.json"
+    p.write_text(json.dumps({
+        "version": 1, "lock_screen": True, "private_domains": ["bank.com"],
+        "webcam": {"enabled": True, "on_failed_unlock": True},  # old field
+    }))
+    cfg = config_mod.load(p)
+    assert cfg.version == 2
+    assert cfg.lock_screen is False          # migrated to decoy
+    assert cfg.private_domains == ["bank.com"]  # preserved
+    assert cfg.webcam.enabled is True        # unknown old field ignored cleanly

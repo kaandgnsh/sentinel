@@ -40,6 +40,48 @@ def real_user_home() -> Path:
     return Path.home()
 
 
+def operator_ids() -> tuple[int, int] | None:
+    """(uid, gid) of the human operator when running under sudo/pkexec, else None."""
+    if sys.platform == "win32":
+        return None
+    try:
+        import pwd
+        sudo_user = os.environ.get("SUDO_USER")
+        if sudo_user:
+            pw = pwd.getpwnam(sudo_user)
+            return (pw.pw_uid, pw.pw_gid)
+        pkexec_uid = os.environ.get("PKEXEC_UID")
+        if pkexec_uid and pkexec_uid.isdigit():
+            pw = pwd.getpwuid(int(pkexec_uid))
+            return (pw.pw_uid, pw.pw_gid)
+    except (KeyError, ImportError):
+        return None
+    return None
+
+
+def chown_to_operator(path: Path) -> None:
+    """Give a path back to the human operator when running elevated.
+
+    Config lives in the user's home; if we create it while root (during
+    `sudo sentinel`), it must end up owned by the user — otherwise the user
+    can no longer run `sentinel setup` themselves.
+    """
+    if sys.platform == "win32":
+        return
+    try:
+        if os.geteuid() != 0:
+            return
+    except AttributeError:
+        return
+    ids = operator_ids()
+    if ids is None:
+        return
+    try:
+        os.chown(path, ids[0], ids[1])
+    except OSError:
+        pass
+
+
 def config_dir() -> Path:
     """Per-user configuration directory.
 

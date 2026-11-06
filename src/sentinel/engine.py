@@ -86,26 +86,7 @@ def write_state(state: State) -> None:
 
 def _chown_to_operator(path: Path) -> None:
     """Give a file back to the invoking user when running under sudo/pkexec."""
-    if sys.platform == "win32" or os.geteuid() != 0:
-        return
-    uid = gid = None
-    try:
-        import pwd
-        sudo_user = os.environ.get("SUDO_USER")
-        pkexec_uid = os.environ.get("PKEXEC_UID")
-        if sudo_user:
-            pw = pwd.getpwnam(sudo_user)
-            uid, gid = pw.pw_uid, pw.pw_gid
-        elif pkexec_uid and pkexec_uid.isdigit():
-            pw = pwd.getpwuid(int(pkexec_uid))
-            uid, gid = pw.pw_uid, pw.pw_gid
-    except (KeyError, ImportError):
-        return
-    if uid is not None:
-        try:
-            os.chown(path, uid, gid)
-        except OSError:
-            pass
+    paths.chown_to_operator(path)
 
 
 def read_secret() -> str | None:
