@@ -100,8 +100,11 @@ def _maybe_reexec(command: str, argv: list[str]) -> None:
     """Re-launch elevated for root commands so the user needn't prefix sudo."""
     if command not in NEEDS_ROOT or is_elevated():
         return
-    if sys.platform == "win32" or os.environ.get("SENTINEL_NO_REEXEC"):
-        return  # Windows: let the command print the elevation hint instead
+    if os.environ.get("SENTINEL_NO_REEXEC"):
+        return
+    if sys.platform == "win32":
+        _reexec_windows(argv)
+        return
     target = shutil.which("sentinel") or "/usr/local/bin/sentinel"
     if not Path(target).exists():
         return
@@ -119,6 +122,24 @@ def _maybe_reexec(command: str, argv: list[str]) -> None:
         os.execvp(cmd[0], cmd)  # replaces this process
     except OSError:
         return  # fall through; command will report it needs elevation
+
+
+def _reexec_windows(argv: list[str]) -> None:
+    """Relaunch elevated via UAC (ShellExecute 'runas') in a new console."""
+    import ctypes
+
+    target = shutil.which("sentinel")
+    if target:
+        prog, params = target, subprocess.list2cmdline(argv)
+    else:  # running from source
+        prog = sys.executable
+        params = subprocess.list2cmdline(["-m", "sentinel", *argv])
+    try:
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", prog, params, None, 1)
+    except Exception:
+        return  # fall through; command will print the elevation hint
+    if rc > 32:  # success: the elevated copy took over
+        raise SystemExit(0)
 
 
 # --------------------------------------------------------------------------

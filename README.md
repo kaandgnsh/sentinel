@@ -104,7 +104,9 @@ Uninstall with `./uninstall.sh` (leaves your config and evidence in place).
 
 Linux needs no `pynput`; it reads evdev directly. Reading `/dev/input` and the
 admin-only evidence store is why arming/disarming run elevated — which the bare
-`sentinel` command now does for you.
+`sentinel` command does for you (sudo/pkexec on Linux/macOS, a UAC prompt on
+Windows). Hotkey combos are written in side-agnostic names (`CTRL`, `ALT`,
+`SHIFT`, `META`, letters, `F1`…) so they work the same on every OS.
 
 ## Usage
 

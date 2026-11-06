@@ -52,3 +52,29 @@ def button_name(code: int) -> str:
 
 def is_button(code: int) -> bool:
     return 0x110 <= code <= 0x117
+
+
+# Canonical, backend- and side-agnostic key names, so a hotkey combo works the
+# same whether events come from evdev (Linux: LEFTCTRL, K) or pynput
+# (macOS/Windows: ctrl_l, 'k'). Modifiers collapse left/right into one token.
+_CANON = {
+    "leftctrl": "CTRL", "rightctrl": "CTRL", "ctrl_l": "CTRL", "ctrl_r": "CTRL",
+    "ctrl": "CTRL", "control": "CTRL",
+    "leftalt": "ALT", "rightalt": "ALT", "alt_l": "ALT", "alt_r": "ALT",
+    "alt_gr": "ALT", "altgr": "ALT", "alt": "ALT",
+    "leftshift": "SHIFT", "rightshift": "SHIFT", "shift_l": "SHIFT",
+    "shift_r": "SHIFT", "shift": "SHIFT",
+    "leftmeta": "META", "rightmeta": "META", "cmd": "META", "cmd_l": "META",
+    "cmd_r": "META", "super": "META", "super_l": "META", "super_r": "META",
+    "meta": "META", "win": "META",
+}
+
+
+def canonical(name: str) -> str:
+    """Normalize a key name from any backend to a canonical token."""
+    k = str(name).strip().lower()
+    if k in _CANON:
+        return _CANON[k]
+    if k.startswith("key_"):
+        k = k[4:]
+    return k.upper()

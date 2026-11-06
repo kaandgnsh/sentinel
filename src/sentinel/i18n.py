@@ -139,8 +139,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "Require a typed passphrase instead of hands-free? [y/N]: ",
         "tr": "Otomatik yerine elle parola iste? [e/H]: "},
     "wiz.combo_hint": {
-        "en": "   (key names like LEFTCTRL, LEFTALT, LEFTSHIFT, RIGHTCTRL, A..Z, F1..F12)",
-        "tr": "   (tuş adları: LEFTCTRL, LEFTALT, LEFTSHIFT, RIGHTCTRL, A..Z, F1..F12)"},
+        "en": "   (side-agnostic names: CTRL, ALT, SHIFT, META, A..Z, F1..F12)",
+        "tr": "   (yan-bağımsız adlar: CTRL, ALT, SHIFT, META, A..Z, F1..F12)"},
     "setup.line_hotkey": {"en": "  disarm hotkey   : {v}",
                           "tr": "  kapatma kısayolu : {v}"},
 

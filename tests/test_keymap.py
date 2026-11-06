@@ -22,3 +22,14 @@ def test_is_button():
     assert keymap.is_button(0x117)
     assert not keymap.is_button(0x118)
     assert not keymap.is_button(30)
+
+
+def test_canonical_cross_backend():
+    # evdev names and pynput names collapse to the same canonical token
+    assert keymap.canonical("LEFTCTRL") == keymap.canonical("ctrl_l") == "CTRL"
+    assert keymap.canonical("RIGHTALT") == keymap.canonical("alt_gr") == "ALT"
+    assert keymap.canonical("leftshift") == keymap.canonical("shift") == "SHIFT"
+    assert keymap.canonical("LEFTMETA") == keymap.canonical("cmd") == "META"
+    assert keymap.canonical("K") == keymap.canonical("k") == "K"
+    assert keymap.canonical("F1") == "F1"
+    assert keymap.canonical("key_space") == "SPACE"

@@ -103,3 +103,23 @@ def test_webcam_snapshot_on_first_activity(tmp_path):
         rec.stop()
     snaps = EvidenceReader(session, _sealer()).extract_snapshots(tmp_path / "o")
     assert len(snaps) == 1
+
+
+def test_hotkey_matches_pynput_names(tmp_path):
+    # Combo stored canonically; events arrive with pynput-style names (mac/win).
+    cfg = Config()
+    cfg.hotkey.enabled = True
+    cfg.hotkey.combo = ["CTRL", "ALT", "SHIFT", "K"]
+    cfg.webcam.enabled = False
+    fired = []
+    plat = FakePlatform()
+    rec = Recorder(plat, _writer(tmp_path), cfg, on_hotkey=lambda: fired.append(1))
+    rec.start()
+    try:
+        for name in ("ctrl_l", "alt_l", "shift"):
+            plat.emit("key", {"name": name, "action": "down"})
+        assert not fired
+        plat.emit("key", {"name": "k", "action": "down"})
+        assert fired == [1]
+    finally:
+        rec.stop()

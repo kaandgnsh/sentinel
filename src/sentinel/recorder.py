@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from . import keymap
 from .config import Config
 from .evidence import Event, EvidenceWriter
 from .platforms.base import Platform
@@ -38,7 +39,8 @@ class Recorder:
         self._cam_timer: threading.Thread | None = None
         self._stop = threading.Event()
         # hotkey state
-        self._combo = {k.upper() for k in cfg.hotkey.combo} if cfg.hotkey.enabled else set()
+        self._combo = ({keymap.canonical(k) for k in cfg.hotkey.combo}
+                       if cfg.hotkey.enabled else set())
         self._pressed: set[str] = set()
         self._hotkey_fired = False
         self._activity_seen = False
@@ -101,7 +103,7 @@ class Recorder:
     def _track_hotkey(self, kind: str, data: dict) -> None:
         if not self._combo:
             return
-        name = str(data.get("name", "")).upper()
+        name = keymap.canonical(data.get("name", ""))
         action = data.get("action")
         if action == "down":
             self._pressed.add(name)

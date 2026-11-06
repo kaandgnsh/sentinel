@@ -43,7 +43,7 @@ class HotkeyConfig:
 
     enabled: bool = False
     combo: list[str] = field(
-        default_factory=lambda: ["LEFTCTRL", "LEFTALT", "LEFTSHIFT", "K"])
+        default_factory=lambda: ["CTRL", "ALT", "SHIFT", "K"])
     mode: str = "direct"  # "direct" = combo disarms; "password" = combo prompts
 
 
