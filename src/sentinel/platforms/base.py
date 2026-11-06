@@ -75,7 +75,18 @@ def capture_webcam_opencv(dest: Path, device_index: int = 0) -> bool:
         import cv2  # type: ignore
     except Exception:
         return False
-    cam = cv2.VideoCapture(device_index)
+    try:
+        cv2.setLogLevel(0)  # silence noisy backend probing (best effort)
+    except Exception:
+        pass
+    # Prefer V4L2 on Linux to avoid a slow/noisy GStreamer probe.
+    if sys.platform.startswith("linux") and hasattr(cv2, "CAP_V4L2"):
+        cam = cv2.VideoCapture(device_index, cv2.CAP_V4L2)
+        if not cam.isOpened():
+            cam.release()
+            cam = cv2.VideoCapture(device_index)
+    else:
+        cam = cv2.VideoCapture(device_index)
     try:
         if not cam.isOpened():
             return False
