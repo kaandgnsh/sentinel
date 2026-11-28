@@ -3,7 +3,7 @@ from sentinel import config as config_mod
 
 def test_defaults():
     cfg = config_mod.Config()
-    assert cfg.version == 2
+    assert cfg.version == 3
     assert cfg.is_configured is False
     assert cfg.record.keyboard and cfg.record.mouse
     assert cfg.webcam.enabled
@@ -57,7 +57,7 @@ def test_v1_config_migrates_to_decoy(tmp_path):
         "webcam": {"enabled": True, "on_failed_unlock": True},  # old field
     }))
     cfg = config_mod.load(p)
-    assert cfg.version == 2
+    assert cfg.version == 3
     assert cfg.lock_screen is False          # migrated to decoy
     assert cfg.private_domains == ["bank.com"]  # preserved
     assert cfg.webcam.enabled is True        # unknown old field ignored cleanly

@@ -49,8 +49,11 @@ def _user_data_roots(home: Path | None = None) -> list[Path]:
             local / "Google" / "Chrome" / "User Data",
             local / "Chromium" / "User Data",
             local / "Microsoft" / "Edge" / "User Data",
-            roaming / "BraveSoftware" / "Brave-Browser" / "User Data",
             local / "BraveSoftware" / "Brave-Browser" / "User Data",
+            roaming / "BraveSoftware" / "Brave-Browser" / "User Data",
+            local / "Vivaldi" / "User Data",
+            roaming / "Opera Software" / "Opera Stable",
+            roaming / "Opera Software" / "Opera GX Stable",
         ]
     if sys.platform == "darwin":
         base = home / "Library" / "Application Support"
@@ -59,14 +62,25 @@ def _user_data_roots(home: Path | None = None) -> list[Path]:
             base / "Chromium",
             base / "Microsoft Edge",
             base / "BraveSoftware" / "Brave-Browser",
+            base / "Vivaldi",
+            base / "com.operasoftware.Opera",
         ]
-    # Linux
+    # Linux: native, then Flatpak sandboxes
     cfg = home / ".config"
+    flat = home / ".var" / "app"
     return [
         cfg / "google-chrome",
         cfg / "chromium",
         cfg / "microsoft-edge",
         cfg / "BraveSoftware" / "Brave-Browser",
+        cfg / "vivaldi",
+        cfg / "opera",
+        cfg / "thorium",
+        flat / "com.google.Chrome" / "config" / "google-chrome",
+        flat / "org.chromium.Chromium" / "config" / "chromium",
+        flat / "com.brave.Browser" / "config" / "BraveSoftware" / "Brave-Browser",
+        flat / "com.microsoft.Edge" / "config" / "microsoft-edge",
+        flat / "com.vivaldi.Vivaldi" / "config" / "vivaldi",
     ]
 
 
@@ -76,16 +90,16 @@ def discover_profiles(home: Path | None = None) -> list[BrowserProfile]:
     for root in _user_data_roots(home):
         if not root.exists():
             continue
-        for profile_dir in root.iterdir():
-            if not profile_dir.is_dir():
-                continue
+        # Opera keeps its single profile directly in the root dir.
+        for profile_dir in [root, *sorted(p for p in root.iterdir() if p.is_dir())]:
             # Cookies may be at <profile>/Cookies or <profile>/Network/Cookies
-            for candidate in (profile_dir / "Cookies",
-                              profile_dir / "Network" / "Cookies"):
-                if candidate.exists():
+            for candidate in (profile_dir / "Network" / "Cookies",
+                              profile_dir / "Cookies"):
+                if candidate.is_file():
                     profiles.append(BrowserProfile(
                         browser="chromium",
                         name=f"{root.name}/{profile_dir.name}",
                         cookie_db=candidate,
                     ))
+                    break
     return profiles

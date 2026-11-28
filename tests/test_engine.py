@@ -68,12 +68,57 @@ def test_arm_requires_elevation(monkeypatch):
         engine.arm(cfg, "pw")
 
 
-def test_arm_rejects_wrong_passphrase(monkeypatch):
+def test_arm_manual_mode_needs_setup(monkeypatch):
     monkeypatch.setattr(privilege, "is_elevated", lambda: True)
     cfg = config_mod.Config()
-    cfg.set_passphrase("right")
+    cfg.auto_unlock = False
     with pytest.raises(engine.EngineError):
-        engine.arm(cfg, "wrong")
+        engine.arm(cfg)
+
+
+def test_arm_needs_no_passphrase_and_disarm_checks_it(monkeypatch):
+    monkeypatch.setattr(privilege, "is_elevated", lambda: True)
+    monkeypatch.setattr(engine, "_pid_alive", lambda pid: True)
+    cfg = config_mod.Config()
+    cfg.set_passphrase("right")
+    cfg.auto_unlock = False
+    res = engine.arm(cfg, reason="idle")
+    st = engine.read_state()
+    assert st.armed and st.session_id == res.session_id and st.reason == "idle"
+    with pytest.raises(engine.EngineError):
+        engine.arm(cfg)  # already armed and alive
+    with pytest.raises(engine.EngineError):
+        engine.disarm(cfg, "wrong")
+    monkeypatch.setattr(engine, "_wait_for_daemon_exit", lambda pid, timeout: None)
+    out = engine.disarm(cfg, "right")
+    assert out.session_id == res.session_id
+    assert engine.read_state().armed is False
+    assert engine.read_state().disarm_source == "cli"
+
+
+def test_arm_recovers_from_dead_daemon(monkeypatch):
+    monkeypatch.setattr(privilege, "is_elevated", lambda: True)
+    monkeypatch.setattr(engine, "_pid_alive", lambda pid: False)
+    cfg = config_mod.Config()
+    engine.write_state(engine.State(armed=True, session_id="old", pid=4242))
+    res = engine.arm(cfg)  # hands-free: provisions itself
+    assert res.recovered is True
+    assert engine.read_state().session_id == res.session_id != "old"
+
+
+def test_public_status_mirror_has_no_secrets(monkeypatch):
+    import json
+    engine.write_state(engine.State(armed=True, session_id="s", pid=1, reason="idle"))
+    pub = json.loads(paths.public_status_file().read_text())
+    assert pub["armed"] is True and pub["reason"] == "idle"
+    assert "disarm_source" not in pub
+
+
+def test_state_tolerates_unknown_keys():
+    import json
+    paths.ensure_state_dir()
+    paths.state_file().write_text(json.dumps({"armed": True, "future_field": 1}))
+    assert engine.read_state().armed is True
 
 
 def test_disarm_requires_elevation(monkeypatch):

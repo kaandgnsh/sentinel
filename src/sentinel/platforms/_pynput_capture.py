@@ -24,11 +24,22 @@ class PynputCapture(Handle):
         self._kb.start()
         self._mouse.start()
 
-    @staticmethod
-    def _key_name(key) -> str:
+    def _key_name(self, key) -> str:
         char = getattr(key, "char", None)
-        if char is not None:
+        if char is not None and char.isprintable():
             return char
+        # With Ctrl held pynput reports a control character ('\x0b' for Ctrl+K);
+        # canonical() strips modifiers so hotkeys and shortcuts still match.
+        try:
+            canon = self._kb.canonical(key)
+            c = getattr(canon, "char", None)
+            if c and c.isprintable():
+                return c
+        except Exception:
+            pass
+        vk = getattr(key, "vk", None)
+        if isinstance(vk, int) and (0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39):
+            return chr(vk)  # Windows virtual-key codes for A-Z / 0-9 are ASCII
         name = getattr(key, "name", None)
         return name if name else str(key)
 

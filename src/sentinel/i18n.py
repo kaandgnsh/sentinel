@@ -55,8 +55,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "sentinel setup — configure guard mode for THIS (your own) computer.\n",
         "tr": "sentinel kurulumu — BU (kendi) bilgisayarın için nöbet modunu ayarla.\n"},
     "setup.ask_domains": {
-        "en": "Private domains to log out on arm (comma-separated, blank=none): ",
-        "tr": "Devrede çıkış yapılacak özel alan adları (virgülle, boş=yok): "},
+        "en": "Private domains to log out on arm (comma-separated; blank=keep [{d}], -=none): ",
+        "tr": "Devredeyken çıkış yapılmış görünecek alan adları (virgülle; boş=koru [{d}], "
+              "-=hiçbiri): "},
     "setup.saved": {"en": "\nSaved config to {path}",
                     "tr": "\nAyarlar kaydedildi: {path}"},
     "setup.line_domains": {"en": "  private domains : {v}",
@@ -75,9 +76,9 @@ MESSAGES: dict[str, dict[str, str]] = {
                   "tr": "otomatik (sadece yönetici)"},
     "mode.manual": {"en": "passphrase required", "tr": "parola gerekli"},
     "setup.auto_note": {
-        "en": "\nHands-free: run `sudo sentinel` to arm, `sudo sentinel --off` to disarm.",
-        "tr": "\nOtomatik: devreye almak için `sudo sentinel`, kapatmak için "
-              "`sudo sentinel --off`."},
+        "en": "\nHands-free: `sentinel` arms, `sentinel --off` disarms (admin rights).",
+        "tr": "\nOtomatik: `sentinel` devreye alır, `sentinel --off` kapatır (yönetici "
+              "hakkıyla)."},
     "setup.arm_hint": {
         "en": "\nArm with:  sudo sentinel on     (Windows: run as Administrator)",
         "tr": "\nDevreye al:  sudo sentinel on   (Windows: Yönetici olarak çalıştır)"},
@@ -93,8 +94,8 @@ MESSAGES: dict[str, dict[str, str]] = {
                    "tr": "  gizlenen oturum: {c} çerez, {d} veri deposu"},
     "on.secrets": {"en": "  secrets locked : {v}", "tr": "  kasa kilitlendi: {v}"},
     "on.screen": {"en": "  screen locked  : {v}", "tr": "  ekran kilitlendi: {v}"},
-    "on.disarm_hint": {"en": "\nDisarm with:  sudo sentinel off",
-                       "tr": "\nKapatmak için:  sudo sentinel off"},
+    "on.disarm_hint": {"en": "\nDisarm with:  sentinel --off",
+                       "tr": "\nKapatmak için:  sentinel --off"},
 
     # off
     "off.could_not": {"en": "Could not disarm: {e}", "tr": "Kapatılamadı: {e}"},
@@ -155,8 +156,8 @@ MESSAGES: dict[str, dict[str, str]] = {
               "kapatır (ikisi de yönetici ister, örn. `sudo sentinel`)."},
     "help.setup": {"en": "set passphrase and options",
                    "tr": "parola ve seçenekleri ayarla"},
-    "help.on": {"en": "arm (needs elevation)",
-                "tr": "devreye al (yönetici gerekir)"},
+    "help.on": {"en": "arm (needs elevation, no passphrase)",
+                "tr": "devreye al (yönetici gerekir, parola gerekmez)"},
     "help.off": {"en": "disarm (needs elevation + passphrase)",
                  "tr": "kapat (yönetici + parola gerekir)"},
     "help.status": {"en": "show armed state", "tr": "devrede mi göster"},
@@ -164,6 +165,81 @@ MESSAGES: dict[str, dict[str, str]] = {
                     "tr": "bir oturumu çöz ve özetle"},
     "help.lang": {"en": "interface language", "tr": "arayüz dili"},
 }
+
+MESSAGES.update({
+    "err.needs_elevation_setup": {
+        "en": "Settings are stored admin-only (so an intruder can't change them). {hint}",
+        "tr": "Ayarlar yalnız yöneticinin yazabildiği yerde (misafir değiştiremesin diye). "
+              "{hint}"},
+    "pass.new": {"en": "New disarm passphrase: ", "tr": "Yeni kapatma parolası: "},
+    "pass.current": {"en": "Current passphrase (keeps old sessions readable, blank=skip): ",
+                     "tr": "Şimdiki parola (eski oturumlar okunur kalsın; boş=geç): "},
+    "pass.needed": {"en": "a passphrase is required", "tr": "parola gerekli"},
+    "setup.keys_new": {
+        "en": "Note: a new key pair was made; earlier sessions need the old passphrase.",
+        "tr": "Not: yeni anahtar çifti oluşturuldu; eski oturumlar eski parolayla açılır."},
+    "wiz.screen": {"en": "Take screenshots of what they do? [Y/n]: ",
+                   "tr": "Ne yaptıklarının ekran görüntüsünü al? [E/h]: "},
+    "wiz.idle": {"en": "Arm automatically when idle? [y/N]: ",
+                 "tr": "Boşta kalınca kendiliğinden devreye girsin mi? [e/H]: "},
+    "wiz.idle_min": {"en": "  after how many idle minutes? [{d}]: ",
+                     "tr": "  kaç dakika boşta kalınca? [{d}]: "},
+    "wiz.sleep": {"en": "Arm when the lid closes / the computer sleeps? [y/N]: ",
+                  "tr": "Kapak kapanınca / uykuya geçince devreye girsin mi? [e/H]: "},
+    "wiz.bt": {"en": "Arm when your phone (Bluetooth) leaves? [y/N]: ",
+               "tr": "Telefonun (Bluetooth) uzaklaşınca devreye girsin mi? [e/H]: "},
+    "wiz.bt_mac": {"en": "  phone's Bluetooth address (bluetoothctl devices) [{d}]: ",
+                   "tr": "  telefonun Bluetooth adresi (bluetoothctl devices) [{d}]: "},
+    "auto.idle": {"en": "idle {m} min", "tr": "{m} dk boşta"},
+    "auto.sleep": {"en": "sleep / lid", "tr": "uyku / kapak"},
+    "auto.bt": {"en": "phone away ({v})", "tr": "telefon uzakta ({v})"},
+    "setup.line_screens": {"en": "  screenshots     : {v}", "tr": "  ekran görüntüsü  : {v}"},
+    "setup.line_auto": {"en": "  auto-arm        : {v}", "tr": "  otomatik devreye : {v}"},
+    "setup.guard_hint": {
+        "en": "\nAuto-arm needs the guard service: sudo sentinel guard --install",
+        "tr": "\nOtomatik devreye alma için servis gerekli: sudo sentinel guard --install"},
+    "on.recovered": {"en": "  (took over from an interrupted session)",
+                     "tr": "  (yarıda kalan oturumun yerine geçti)"},
+    "on.purged": {"en": "  old sessions purged: {n}", "tr": "  silinen eski oturum: {n}"},
+    "off.no_activity": {"en": "No activity while armed.",
+                        "tr": "Devredeyken hiçbir etkinlik olmadı."},
+    "off.activity": {
+        "en": "Activity: {k} keys, {p} webcam photos, {s} screenshots, {r} programs, "
+              "{a} wrong passwords.",
+        "tr": "Etkinlik: {k} tuş, {p} webcam fotoğrafı, {s} ekran görüntüsü, {r} program, "
+              "{a} yanlış parola."},
+    "status.stale": {"en": "sentinel: ARMED, but the recorder is not running (restart?)",
+                     "tr": "sentinel: DEVREDE ama kayıt servisi çalışmıyor (yeniden başlatma?)"},
+    "status.reason": {"en": "  armed by  : {v}", "tr": "  devreye alan: {v}"},
+    "reason.manual": {"en": "you", "tr": "sen"},
+    "reason.gui": {"en": "you (tray)", "tr": "sen (tepsi)"},
+    "reason.idle": {"en": "idle timer", "tr": "boşta kalma"},
+    "reason.sleep": {"en": "sleep / lid", "tr": "uyku / kapak"},
+    "reason.bluetooth": {"en": "phone out of range", "tr": "telefon uzaklaştı"},
+    "reason.reboot": {"en": "restart (resumed)", "tr": "yeniden başlatma"},
+    "sessions.none": {"en": "No recorded sessions.", "tr": "Kayıtlı oturum yok."},
+    "report.integrity_ok": {"en": "  integrity: verified", "tr": "  bütünlük: doğrulandı"},
+    "report.integrity_bad": {"en": "  integrity: PROBLEMS", "tr": "  bütünlük: SORUNLU"},
+    "report.typed": {"en": "  typed text:", "tr": "  yazılanlar:"},
+    "report.html": {"en": "  report: {v}", "tr": "  rapor: {v}"},
+    "purge.done": {"en": "Removed {n} session(s).", "tr": "{n} oturum silindi."},
+    "delete.done": {"en": "Deleted session {v}.", "tr": "{v} oturumu silindi."},
+    "guard.installed": {"en": "guard service: installed", "tr": "nöbet servisi: kurulu"},
+    "guard.missing": {"en": "guard service: not installed",
+                      "tr": "nöbet servisi: kurulu değil"},
+    "gui.no_qt": {"en": "The tray app needs PySide6 ({e}).",
+                  "tr": "Tepsi uygulaması PySide6 ister ({e})."},
+    "gui.prompt_disarm": {"en": "Passphrase to disarm sentinel:",
+                          "tr": "sentinel'i kapatmak için parola:"},
+    "help.sessions": {"en": "list recorded sessions", "tr": "kayıtlı oturumları listele"},
+    "help.purge": {"en": "delete sessions older than N days",
+                   "tr": "N günden eski oturumları sil"},
+    "help.delete": {"en": "delete one session", "tr": "bir oturumu sil"},
+    "help.guard": {"en": "automatic arming service (run / --install / --uninstall)",
+                   "tr": "otomatik devreye alma servisi (çalıştır / --install / --uninstall)"},
+    "help.gui": {"en": "tray app and window", "tr": "tepsi uygulaması ve pencere"},
+    "notify.disarmed": {"en": "sentinel disarmed", "tr": "sentinel kapandı"},
+})
 
 
 _ALIASES = {

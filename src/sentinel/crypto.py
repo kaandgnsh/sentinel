@@ -4,8 +4,9 @@
 * A *verifier* (salt + a derived tag) is stored in the config so `off`/`report`
   can check the passphrase without storing the key.
 * Evidence records are sealed with AES-256-GCM. Each record uses a fresh random
-  nonce; the output is ``nonce || ciphertext||tag``. The key lives only in the
-  armed daemon's memory and is re-derived from the passphrase to read evidence.
+  nonce; the output is ``nonce || ciphertext||tag``. The per-session key lives
+  only in the armed daemon's memory; on disk it exists only wrapped to the
+  owner's X25519 public key (see the envelope section below).
 """
 
 from __future__ import annotations
@@ -109,3 +110,100 @@ class Sealer:
         raw = base64.b64decode(token)
         nonce, ct = raw[:NONCE_LEN], raw[NONCE_LEN:]
         return self._aes.decrypt(nonce, ct, aad)
+
+
+# --------------------------------------------------------------------------
+# Public-key envelope: arming needs no passphrase
+# --------------------------------------------------------------------------
+#
+# Setup creates an X25519 key pair. The public key is stored as-is; the private
+# key is sealed under a scrypt key derived from the passphrase. Each armed
+# session draws a random 256-bit session key and wraps it to the public key
+# (ephemeral ECDH + HKDF + AES-GCM), so the daemon can record without knowing
+# the passphrase, and only the passphrase holder can read a session back.
+# Changing the passphrase re-seals the same private key: old sessions stay
+# readable.
+
+_PRIV_AAD = b"sentinel-private-key-v1"
+_SESSION_INFO = b"sentinel-session-key-v1"
+
+
+def _b64(b: bytes) -> str:
+    return base64.b64encode(b).decode()
+
+
+def _unb64(s: str) -> bytes:
+    return base64.b64decode(s)
+
+
+def _raw_private(priv) -> bytes:
+    from cryptography.hazmat.primitives import serialization
+    return priv.private_bytes(serialization.Encoding.Raw,
+                              serialization.PrivateFormat.Raw,
+                              serialization.NoEncryption())
+
+
+def _raw_public(pub) -> bytes:
+    from cryptography.hazmat.primitives import serialization
+    return pub.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+
+def _seal_private(raw: bytes, passphrase: str) -> dict:
+    salt = os.urandom(SALT_LEN)
+    kek = derive_key(passphrase, salt)
+    return {"priv": Sealer(kek).seal(raw, aad=_PRIV_AAD), "salt": _b64(salt),
+            "n": SCRYPT_N, "r": SCRYPT_R, "p": SCRYPT_P}
+
+
+def new_keypair(passphrase: str) -> dict:
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    priv = X25519PrivateKey.generate()
+    kp = _seal_private(_raw_private(priv), passphrase)
+    kp["pub"] = _b64(_raw_public(priv.public_key()))
+    return kp
+
+
+def unwrap_private(keypair: dict, passphrase: str) -> bytes:
+    """Raw private key bytes. Raises ``InvalidTag`` on a wrong passphrase."""
+    kek = derive_key(passphrase, _unb64(keypair["salt"]), n=keypair.get("n", SCRYPT_N),
+                     r=keypair.get("r", SCRYPT_R), p=keypair.get("p", SCRYPT_P))
+    return Sealer(kek).open(keypair["priv"], aad=_PRIV_AAD)
+
+
+def rewrap_keypair(keypair: dict, old: str, new: str) -> dict:
+    """Same key pair, sealed under a new passphrase."""
+    kp = _seal_private(unwrap_private(keypair, old), new)
+    kp["pub"] = keypair["pub"]
+    return kp
+
+
+def _session_kek(shared: bytes) -> bytes:
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    return HKDF(algorithm=hashes.SHA256(), length=KEY_LEN, salt=None,
+                info=_SESSION_INFO).derive(shared)
+
+
+def wrap_session_key(pub_b64: str) -> tuple[bytes, dict]:
+    """Fresh session key + its envelope (stored in the session manifest)."""
+    from cryptography.hazmat.primitives.asymmetric.x25519 import (
+        X25519PrivateKey,
+        X25519PublicKey,
+    )
+    pub = X25519PublicKey.from_public_bytes(_unb64(pub_b64))
+    eph = X25519PrivateKey.generate()
+    epk = _raw_public(eph.public_key())
+    session_key = os.urandom(KEY_LEN)
+    wrapped = Sealer(_session_kek(eph.exchange(pub))).seal(session_key, aad=epk)
+    return session_key, {"epk": _b64(epk), "wrapped": wrapped}
+
+
+def unwrap_session_key(private_raw: bytes, envelope: dict) -> bytes:
+    from cryptography.hazmat.primitives.asymmetric.x25519 import (
+        X25519PrivateKey,
+        X25519PublicKey,
+    )
+    priv = X25519PrivateKey.from_private_bytes(private_raw)
+    epk = _unb64(envelope["epk"])
+    shared = priv.exchange(X25519PublicKey.from_public_bytes(epk))
+    return Sealer(_session_kek(shared)).open(envelope["wrapped"], aad=epk)

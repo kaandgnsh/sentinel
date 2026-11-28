@@ -40,10 +40,23 @@ def _profile_roots(home: Path | None = None) -> list[Path]:
     if sys.platform == "win32":
         import os
         roaming = Path(os.environ.get("APPDATA", home / "AppData" / "Roaming"))
-        return [roaming / "Mozilla" / "Firefox" / "Profiles"]
+        return [roaming / "Mozilla" / "Firefox" / "Profiles",
+                roaming / "librewolf" / "Profiles",
+                roaming / "Floorp" / "Profiles",
+                roaming / "zen" / "Profiles"]
     if sys.platform == "darwin":
-        return [home / "Library" / "Application Support" / "Firefox" / "Profiles"]
-    return [home / ".mozilla" / "firefox"]
+        base = home / "Library" / "Application Support"
+        return [base / "Firefox" / "Profiles", base / "librewolf" / "Profiles",
+                base / "Floorp" / "Profiles", base / "zen" / "Profiles"]
+    flat = home / ".var" / "app"
+    return [home / ".mozilla" / "firefox",
+            home / ".librewolf",
+            home / ".floorp",
+            home / ".zen",
+            home / "snap" / "firefox" / "common" / ".mozilla" / "firefox",
+            flat / "org.mozilla.firefox" / ".mozilla" / "firefox",
+            flat / "io.gitlab.librewolf-community" / ".librewolf",
+            flat / "app.zen_browser.zen" / ".zen"]
 
 
 def discover_profiles(home: Path | None = None) -> list[BrowserProfile]:
@@ -51,12 +64,12 @@ def discover_profiles(home: Path | None = None) -> list[BrowserProfile]:
     for root in _profile_roots(home):
         if not root.exists():
             continue
-        for profile_dir in root.iterdir():
+        for profile_dir in sorted(root.iterdir()):
             db = profile_dir / "cookies.sqlite"
-            if db.exists():
+            if db.is_file():
                 profiles.append(BrowserProfile(
                     browser="firefox",
-                    name=profile_dir.name,
+                    name=f"{root.name}/{profile_dir.name}",
                     cookie_db=db,
                 ))
     return profiles
