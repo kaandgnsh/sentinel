@@ -372,7 +372,22 @@ class LinuxPlatform(Platform):
                 return True
         except (OSError, subprocess.SubprocessError):
             pass
-        # KDE/GNOME media players inhibit through the session PowerManagement API.
+        # KDE: list who inhibits. The battery applet's manual "block sleep and
+        # screen locking" toggle (owned by plasmashell) is a standing setting, not
+        # a video playing — counting it would disable idle-arming for good.
+        r = desktop.run_as_user(["busctl", "--user", "--json=short", "call",
+                                 "org.kde.Solid.PowerManagement",
+                                 "/org/kde/Solid/PowerManagement/PolicyAgent",
+                                 "org.kde.Solid.PowerManagement.PolicyAgent",
+                                 "ListInhibitions"], timeout=5)
+        if r and r.returncode == 0:
+            try:
+                import json
+                rows = json.loads(r.stdout)["data"][0]
+                return any(row and row[0] != "org.kde.plasmashell" for row in rows)
+            except (ValueError, KeyError, IndexError, TypeError):
+                pass
+        # Others (GNOME & co): the session PowerManagement API.
         r = desktop.run_as_user(["busctl", "--user", "call", "org.freedesktop.PowerManagement",
                                  "/org/freedesktop/PowerManagement/Inhibit",
                                  "org.freedesktop.PowerManagement.Inhibit", "HasInhibit"],

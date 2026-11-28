@@ -21,7 +21,8 @@ from . import paths
 
 _KEEP = ("WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR",
          "DBUS_SESSION_BUS_ADDRESS", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE",
-         "XDG_SESSION_DESKTOP", "DESKTOP_SESSION", "KDE_FULL_SESSION", "HOME", "USER",
+         "XDG_SESSION_DESKTOP", "DESKTOP_SESSION", "KDE_FULL_SESSION", "KDE_SESSION_VERSION",
+         "KDE_SESSION_UID", "HOME", "USER",
          "LOGNAME", "LANG", "LC_ALL", "PATH", "QT_QPA_PLATFORMTHEME")
 # Processes that reliably carry the full graphical environment.
 _PREFERRED = ("plasmashell", "kwin_wayland", "ksmserver", "gnome-shell",

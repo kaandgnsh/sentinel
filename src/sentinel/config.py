@@ -219,7 +219,9 @@ def load(path: Path | None = None) -> Config:
     if pub is not None and paths.config_file().exists():
         return Config.from_dict(pub)  # exists but unreadable for us: mirror
     legacy = paths.legacy_config_file()
-    data = _read(legacy)
+    # A relocated state dir (tests, sandboxes) must never consume the real
+    # per-user config of an older install.
+    data = None if os.environ.get("SENTINEL_STATE_DIR") else _read(legacy)
     if data is not None:
         cfg = Config.from_dict(data)
         if _can_write_state():

@@ -457,12 +457,23 @@ def _unique_session_id() -> str:
 
 
 def daemon_command(*args: str) -> list[str]:
+    """Re-run this same sentinel package, however it was started.
+
+    The root launcher runs Python with ``-E -s`` (ignore PYTHON* variables and
+    the user's site-packages, which an intruder could plant code in), so
+    ``-m sentinel`` alone would not find the package: put its location on the
+    path explicitly.
+    """
     exe = sys.executable
     if sys.platform == "win32" and exe.lower().endswith("python.exe"):
         w = Path(exe).with_name("pythonw.exe")  # no console window
         if w.exists():
             exe = str(w)
-    return [exe, "-m", "sentinel", *args]
+    root = str(Path(__file__).resolve().parent.parent)
+    boot = (f"import sys; sys.path.insert(0, {root!r}); from sentinel.cli import main; "
+            "sys.argv[0] = 'sentinel'; raise SystemExit(main(sys.argv[1:]))")
+    flags = [] if sys.platform == "win32" else ["-E", "-s"]
+    return [exe, *flags, "-c", boot, *args]
 
 
 def _spawn_daemon(session_id: str, reason: str, recovered: bool) -> int:

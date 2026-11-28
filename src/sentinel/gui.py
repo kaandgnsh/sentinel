@@ -1341,8 +1341,10 @@ class Window(QMainWindow):
         return super().event(ev)
 
 
-def main(tray_only: bool = False) -> int:
+def main(tray_only: bool | None = None) -> int:
     global _lang
+    if tray_only is None:  # the `sentinel-gui` entry point passes no arguments
+        tray_only = "--tray" in sys.argv[1:]
     try:
         _lang = i18n.normalize(config_mod.load().language) or i18n.resolve(None)
     except Exception:

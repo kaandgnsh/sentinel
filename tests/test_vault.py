@@ -78,3 +78,36 @@ def test_restore_without_manifest_is_safe(tmp_path):
 
 def test_stash_no_domains(tmp_path):
     assert vault.stash([], vault_dir=tmp_path / "v") == {"cookies": [], "dirs": []}
+
+
+def test_rearm_merges_and_original_session_wins(tmp_path, monkeypatch):
+    db = tmp_path / "Cookies"
+    _chromium_cookie_db(db, [(".bank.com", "sid", b"owner")])
+    con = sqlite3.connect(str(db))
+    con.execute("CREATE UNIQUE INDEX u ON cookies (host_key, name)")
+    con.commit()
+    con.close()
+    monkeypatch.setattr(chromium, "discover_profiles",
+                        lambda home=None: [BrowserProfile("chromium", "p", db)])
+    monkeypatch.setattr(firefox, "discover_profiles", lambda home=None: [])
+    v = tmp_path / "vault"
+    vault.stash(["bank.com"], vault_dir=v)
+    # intruder logs in meanwhile; then a crash/reboot re-arms and stashes again
+    con = sqlite3.connect(str(db))
+    con.execute("INSERT INTO cookies VALUES ('.bank.com', 'sid', ?)", (b"intruder",))
+    con.commit()
+    con.close()
+    vault.stash(["bank.com"], vault_dir=v)
+    assert vault.pending(v)
+    vault.restore(vault_dir=v)
+    assert dict(_hosts(db))[".bank.com"] == b"owner"
+    assert not vault.pending(v)
+
+
+def test_restore_keeps_entries_that_fail(tmp_path, monkeypatch):
+    import json
+    v = tmp_path / "vault"
+    v.mkdir()
+    (v / "vault.json").write_text(json.dumps({"cookies": [], "dirs": [
+        {"original": str(tmp_path / "x" / "y"), "stashed": "gone"}]}))
+    assert vault.restore(vault_dir=v) == {"cookies": 0, "dirs": 0}

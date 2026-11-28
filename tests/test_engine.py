@@ -127,3 +127,14 @@ def test_disarm_requires_elevation(monkeypatch):
     cfg.set_passphrase("pw")
     with pytest.raises(privilege.NotElevatedError):
         engine.disarm(cfg, "pw")
+
+
+def test_redaction_windows():
+    evs = [{"ts": 100.0, "kind": "system", "data": {"event": "disarm_requested",
+                                                     "source": "cli"}},
+           {"ts": 200.0, "kind": "system", "data": {"event": "disarm_hotkey"}},
+           {"ts": 210.0, "kind": "system", "data": {"event": "disarm_requested",
+                                                     "source": "hotkey"}}]
+    spans = engine.redaction_windows(evs)
+    assert spans[0] == (70.0, 101.0)
+    assert spans[1] == (200.0, 211.0)

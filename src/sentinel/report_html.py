@@ -46,7 +46,9 @@ T = {
         "k.webcam": "Webcam photo", "k.screen": "Screenshot", "k.process": "Program started",
         "k.device": "Device", "k.window": "Window", "k.auth": "Authentication",
         "k.system": "System", "add": "plugged in", "remove": "removed",
-        "generated": "Generated",
+        "generated": "Generated", "u.h": "h", "u.m": "min", "u.s": "s",
+        "w.activity": "first activity", "w.interval": "interval",
+        "w.failed_password": "wrong password", "w.device": "USB plugged in",
     },
     "tr": {
         "title": "sentinel raporu", "session": "Oturum", "from": "Devreye alındı",
@@ -80,7 +82,9 @@ T = {
         "k.webcam": "Webcam fotoğrafı", "k.screen": "Ekran görüntüsü",
         "k.process": "Program açıldı", "k.device": "Aygıt", "k.window": "Pencere",
         "k.auth": "Kimlik doğrulama", "k.system": "Sistem", "add": "takıldı",
-        "remove": "çıkarıldı", "generated": "Oluşturuldu",
+        "remove": "çıkarıldı", "generated": "Oluşturuldu", "u.h": "sa", "u.m": "dk",
+        "u.s": "sn", "w.activity": "ilk etkinlik", "w.interval": "aralıklı",
+        "w.failed_password": "yanlış parola", "w.device": "USB takıldı",
     },
 }
 
@@ -106,12 +110,12 @@ def _when(ts: float | None) -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts)) if ts else "–"
 
 
-def _dur(a: float | None, b: float | None) -> str:
+def _dur(a: float | None, b: float | None, tr: dict) -> str:
     if not a or not b:
         return "–"
     s = int(b - a)
     h, m = divmod(s // 60, 60)
-    return f"{h} sa {m} dk" if h else f"{m} dk {s % 60} sn"
+    return f"{h} {tr['u.h']} {m} {tr['u.m']}" if h else f"{m} {tr['u.m']} {s % 60} {tr['u.s']}"
 
 
 def _e(v) -> str:
@@ -139,6 +143,9 @@ def write(path: Path, *, session_id: str, manifest: dict, events: list[dict], li
              (c.get("screen", 0), tr["screens"]), (c.get("process", 0), tr["programs"]),
              (c.get("device", 0), tr["devices"]), (auth, tr["auth"])]
 
+    def why(reason: str) -> str:
+        return tr.get(f"w.{reason}", reason)
+
     def gallery(kind: str, label: str) -> str:
         items = [e for e in events if e["kind"] == kind]
         if not items:
@@ -151,7 +158,7 @@ def write(path: Path, *, session_id: str, manifest: dict, events: list[dict], li
                 continue
             out.append(f'<figure><a href="{_e(p.name)}"><img loading=lazy src="{_e(p.name)}" '
                        f'alt="{_e(label)} {_clock(e["ts"])}"></a><figcaption>'
-                       f'{_clock(e["ts"])}<span>{_e(e["data"].get("reason", ""))}</span>'
+                       f'{_clock(e["ts"])}<span>{_e(why(e["data"].get("reason", "")))}</span>'
                        '</figcaption></figure>')
         out.append("</div>")
         return "".join(out)
@@ -197,7 +204,7 @@ def write(path: Path, *, session_id: str, manifest: dict, events: list[dict], li
         elif k == "window":
             what, det = tr["k.window"], d.get("title", "")
         elif k in ("webcam", "screen"):
-            what, det = tr[f"k.{k}"], d.get("reason", "")
+            what, det = tr[f"k.{k}"], why(d.get("reason", ""))
         else:
             what, det = k, ""
         timeline.append(f"<tr><td class=t>{_clock(e['ts'])}</td><td>{_e(what)}</td>"
@@ -261,7 +268,7 @@ footer {{ margin-top:40px; color:var(--muted); font-size:12px }}
 <div class=meta>
 <span>{_e(tr['from'])}: <b>{_when(started)}</b></span>
 <span>{_e(tr['to'])}: <b>{_when(stopped) if stopped else _e(tr['running'])}</b></span>
-<span>{_e(tr['duration'])}: <b>{_dur(started, stopped or time.time())}</b></span>
+<span>{_e(tr['duration'])}: <b>{_dur(started, stopped or time.time(), tr)}</b></span>
 <span>{_e(tr['reason'])}: <b>{_e(tr.get('r.' + reason, reason))}</b></span>
 <span>{_e(tr['platform'])}: <b>{_e(manifest.get('platform', ''))}</b></span>
 </div>

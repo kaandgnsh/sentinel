@@ -4,16 +4,17 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sentinel-guard"
-version = "0.1.0"
-description = "Cross-platform guard mode for your own computer: arm it when you step away, and it locks the session, logs out sensitive sites, and records intruder activity (keyboard, mouse, webcam) to encrypted evidence only you can unlock."
+version = "0.3.0"
+description = "Guard mode for your own computer: when you step away, private sites look logged out and whoever uses the machine is recorded (keys, webcam, screenshots, programs, USB) into encrypted, tamper-evident evidence only you can open. Linux, Windows, macOS."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
 authors = [{ name = "Kaan Doğan" }]
 keywords = ["security", "anti-theft", "guard", "lockdown", "monitoring", "cross-platform"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Environment :: Console",
+    "Environment :: X11 Applications :: Qt",
     "Intended Audience :: End Users/Desktop",
     "License :: OSI Approved :: MIT License",
     "Operating System :: POSIX :: Linux",
@@ -24,15 +25,21 @@ classifiers = [
 ]
 dependencies = [
     "cryptography>=42.0",
+    "psutil>=5.9",
+    "pynput>=1.7; sys_platform != 'linux'",
+    "Pillow>=10; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
-# Live capture backends. Core logic (crypto, config, evidence, browser cookie
-# clearing) works without these; they are needed to actually record on a live
-# machine. Linux uses raw evdev (stdlib) and does not need pynput.
+# Webcam snapshots (OpenCV) and screenshot compression (Pillow). Without them
+# sentinel still records input, programs, devices and screenshots (uncompressed).
+# Linux reads keyboard/mouse from evdev directly and never needs pynput.
 capture = [
-    "pynput>=1.7; sys_platform != 'linux'",
     "opencv-python>=4.8",
+    "Pillow>=10",
+]
+gui = [
+    "PySide6>=6.5",
 ]
 dev = [
     "pytest>=8.0",
@@ -42,6 +49,9 @@ dev = [
 
 [project.scripts]
 sentinel = "sentinel.cli:main"
+
+[project.gui-scripts]
+sentinel-gui = "sentinel.gui:main"
 
 [project.urls]
 Homepage = "https://github.com/kaandgnsh/sentinel"
