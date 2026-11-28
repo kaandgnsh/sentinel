@@ -75,7 +75,10 @@ def operator_uid() -> int | None:
     ids = operator_ids()
     if ids:
         return ids[0]
-    uid = os.getuid()
+    getuid = getattr(os, "getuid", None)
+    if getuid is None:
+        return None
+    uid = getuid()
     return uid if uid != 0 else None
 
 

@@ -95,8 +95,8 @@ class Recorder:
                 handle.stop()
             except Exception:
                 pass
-        for t in self._threads:
-            t.join(timeout=2.0)
+        for t in list(self._threads):
+            t.join(timeout=5.0)
         self._flush_moves()
         self._writer.write_event(Event(ts=time.time(), kind="system",
                                        data={"event": "recording_stopped"}))
@@ -184,7 +184,10 @@ class Recorder:
             self._async(self._screenshot, "activity")
 
     def _async(self, fn, reason: str) -> None:
-        threading.Thread(target=fn, args=(reason,), daemon=True).start()
+        # tracked so stop() waits for an in-flight photo before sealing the log
+        t = threading.Thread(target=fn, args=(reason,), daemon=True)
+        t.start()
+        self._threads = [x for x in self._threads if x.is_alive()] + [t]
 
     def _flush_moves(self) -> None:
         with self._lock:

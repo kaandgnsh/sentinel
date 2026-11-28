@@ -38,6 +38,17 @@ class FakePlatform(Platform):
         return True
 
 
+def _wait(cond, timeout=3.0):
+    """Hotkey and photo handlers run on their own threads."""
+    import time
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return cond()
+
+
 def _sealer():
     return crypto.Sealer(crypto.derive_key("pw", b"0123456789abcdef"))
 
@@ -59,13 +70,13 @@ def test_hotkey_fires_on_combo(tmp_path):
         plat.emit("key", {"name": "LEFTCTRL", "action": "down"})
         assert not fired  # partial combo
         plat.emit("key", {"name": "K", "action": "down"})
-        assert fired == [1]  # full combo -> fired once
+        assert _wait(lambda: fired == [1])  # full combo -> fired once
         # does not re-fire until released
         plat.emit("key", {"name": "K", "action": "down"})
         assert fired == [1]
         plat.emit("key", {"name": "K", "action": "up"})
         plat.emit("key", {"name": "K", "action": "down"})
-        assert fired == [1, 1]
+        assert _wait(lambda: fired == [1, 1])
     finally:
         rec.stop()
 
@@ -98,7 +109,7 @@ def test_webcam_snapshot_on_first_activity(tmp_path):
     try:
         plat.emit("key", {"name": "A", "action": "down"})
         plat.emit("key", {"name": "B", "action": "down"})
-        assert plat.cam_calls == 1  # only once, on first activity
+        assert _wait(lambda: plat.cam_calls == 1)  # only once, on first activity
     finally:
         rec.stop()
     snaps = EvidenceReader(session, _sealer()).extract_snapshots(tmp_path / "o")
@@ -120,6 +131,6 @@ def test_hotkey_matches_pynput_names(tmp_path):
             plat.emit("key", {"name": name, "action": "down"})
         assert not fired
         plat.emit("key", {"name": "k", "action": "down"})
-        assert fired == [1]
+        assert _wait(lambda: fired == [1])
     finally:
         rec.stop()
