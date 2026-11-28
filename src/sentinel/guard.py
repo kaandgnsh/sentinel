@@ -57,6 +57,7 @@ class Guard:
         self._inh_at = 0.0
         self._inhibited = False
         self._retry_at = 0.0
+        self._dead_seen: str | None = None
 
     # ---- helpers -------------------------------------------------------
     def _reload(self) -> None:
@@ -130,16 +131,28 @@ class Guard:
         if self._was_armed and not st.armed:
             self._last_disarm = now  # someone disarmed: start a fresh idle period
             self._bt_was_away = False
+            # You disarmed, so you're here: the phone must be seen again before its
+            # absence can re-arm (it may still be off/away right now).
+            self._bt_seen_at = None
+            self._bt_away_since = None
         self._was_armed = st.armed
 
         if st.armed and not st.alive:
-            if a.resume_after_reboot and now >= self._retry_at:
-                self.arm("reboot")
+            # Must look dead on two ticks in a row for the same session: a disarm in
+            # progress flips the flag right after the recorder exits.
+            if self._dead_seen == st.session_id:
+                if a.resume_after_reboot and now >= self._retry_at:
+                    self.arm("reboot")
+                self._dead_seen = None
+            else:
+                self._dead_seen = st.session_id
             return
+        self._dead_seen = None
 
         present = self._bt_probe(now)
 
         if st.armed:
+            self._bt_away_since = None  # absence only counts while not armed
             if present is False:
                 self._bt_was_away = True
             if a.bluetooth_disarm and present is True and self._bt_was_away \
@@ -202,6 +215,9 @@ Type=simple
 ExecStart={exe} guard
 Restart=always
 RestartSec=3
+# Recorders the guard starts must outlive a guard restart/upgrade: only stop
+# the guard process itself, never its children.
+KillMode=process
 Nice=10
 IOSchedulingClass=idle
 
