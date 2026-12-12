@@ -20,6 +20,7 @@ import glob
 import os
 import re
 import selectors
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -314,7 +315,10 @@ class LinuxPlatform(Platform):
             except OSError:
                 pass
         shot = Path(tmpdir) / "s.png"
-        tools = [["spectacle", "-b", "-n", "-f", "-o", str(shot)]]
+        # -i: own instance, so a Spectacle window the operator has open is not taken over
+        # and closed; XDG_CONFIG_HOME: keep the operator's spectaclerc (save folder) untouched.
+        tools = [["env", f"XDG_CONFIG_HOME={tmpdir}",
+                  "spectacle", "-i", "-b", "-n", "-f", "-o", str(shot)]]
         if wayland:
             tools += [["grim", str(shot)]]
         tools += [["gnome-screenshot", "-f", str(shot)]]
@@ -322,7 +326,7 @@ class LinuxPlatform(Platform):
             tools += [["scrot", "-o", str(shot)], ["import", "-window", "root", str(shot)]]
         try:
             for cmd in tools:
-                if not desktop.which(cmd[0]):
+                if not desktop.which(cmd[2] if cmd[0] == "env" else cmd[0]):
                     continue
                 desktop.run_as_user(cmd, timeout=20)
                 if shot.exists() and shot.stat().st_size > 0:
@@ -330,15 +334,7 @@ class LinuxPlatform(Platform):
                     return True
             return False
         finally:
-            for f in Path(tmpdir).glob("*"):
-                try:
-                    f.unlink()
-                except OSError:
-                    pass
-            try:
-                os.rmdir(tmpdir)
-            except OSError:
-                pass
+            shutil.rmtree(tmpdir, ignore_errors=True)  # shot + Spectacle's private config
 
     def active_window(self) -> str | None:
         env = desktop.session_env()
